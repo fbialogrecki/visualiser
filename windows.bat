@@ -2,6 +2,8 @@
 chcp 65001 >nul
 cd /d "%~dp0"
 set "PATH=%USERPROFILE%\.bun\bin;%PATH%"
+rem winget puts Bun in its own folder, and windows opened before the install do not have it in PATH yet
+for %%R in ("%LOCALAPPDATA%\Microsoft\WinGet" "%ProgramFiles%\WinGet") do for /d %%D in ("%%~R\Packages\Oven-sh.Bun*") do for /d %%E in ("%%~D\bun-windows-*") do if exist "%%~E\bun.exe" set "PATH=%%~E;%PATH%"
 if "%~1"=="server" goto server
 
 where bun >nul 2>nul
