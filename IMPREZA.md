@@ -65,6 +65,14 @@ Strony liczy się od strony publiczności.
    w jej menu odwrócenie obrotu (Invert Pan).
 5. Zostaw całość na co najmniej godzinę i sprawdź, czy lampy nie zaczynają się spóźniać.
 
+## Co lampy robią same
+
+- Lampy świecą cały czas. Efekt przygasza je najwyżej do około jednej trzeciej jasności spoczynkowej, nigdy do zera.
+- Quad Phase i Revo 4 nie mają ściemniacza, więc przy efekcie Quad Phase kręci się szybciej, a Revo zmienia wzór.
+- W scenach **radar** i **shockwave** światło idzie za obrazem: lampy rozjaśniają się po kolei, gdy dobiega do nich wiązka
+  albo fala. Kolejność wynika z miejsca lamp zapisanego w `src/lights/layout.ts`. Po przewieszeniu lamp popraw ten plik
+  i uruchom `bun run build`.
+
 ## Gdy coś nie działa
 
 | Objaw | Co zrobić |

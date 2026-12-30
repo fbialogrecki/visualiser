@@ -16,6 +16,8 @@ const looks: Record<string, SceneLook> = {
   arcs: { pattern: 8, rotation: 152, headTempo: 0.3 },
   tiles: { pattern: 9, rotation: 108, headTempo: 0.25 },
   weave: { pattern: 10, rotation: 144, headTempo: 0.35 },
+  radar: { pattern: 11, rotation: 110, headTempo: 0.2 },
+  shockwave: { pattern: 12, rotation: 142, headTempo: 0.2 },
 };
 
 export const fallbackLook: SceneLook = { pattern: 11, rotation: 114, headTempo: 0.25 };

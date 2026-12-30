@@ -208,6 +208,8 @@ function draw(dt: number, realDt: number) {
       a: a.target.texture,
       b: b.target.texture,
       blend,
+      directed: (a.scene.light ? 1 - blend : 0) + (b.scene.light ? blend : 0),
+      light: (x, y) => (a.scene.light?.(x, y) ?? 0) * (1 - blend) + (b.scene.light?.(x, y) ?? 0) * blend,
     });
   } catch (e) {
     renderer.setRenderTarget(null);

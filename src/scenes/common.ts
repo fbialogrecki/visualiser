@@ -12,6 +12,9 @@ export interface Scene {
   /** dt: seconds since last frame, t: global accumulated time, inversion: 0..1 */
   update(dt: number, t: number, inversion: number): void;
   dispose(): void;
+  /** Light this scene sends to a lamp at a point around the picture (units: see lights/layout.ts), 0..1, for the last
+   * update. A scene without it moves the lamps through coloured shapes at the frame edges instead. */
+  light?(x: number, y: number): number;
 }
 
 export type Accent = keyof typeof config.accents;
@@ -120,14 +123,11 @@ export function shade<G extends THREE.BufferGeometry>(geo: G, f: (x: number, y: 
   return geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
 }
 
-export const shadedBox = () =>
-  shade(new THREE.BoxGeometry(1, 1, 1), (x, y) => (y > 0.5 ? 1 : y < -0.5 ? 0.15 : Math.abs(x) > 0.5 ? 0.5 : 0.28));
-
 // Two hemispheres of uniform brightness: lit top, almost black bottom, so the terminator is a hard edge like a
 // moon in sunlight. Tilt the instance to aim the light.
 export function shadedSphere(dark = 0.05) {
   const half = (start: number, level: number) =>
-    shade(new THREE.SphereGeometry(1, 40, 12, 0, Math.PI * 2, start, Math.PI / 2), () => level);
+    shade(new THREE.SphereGeometry(1, 32, 8, 0, Math.PI * 2, start, Math.PI / 2), () => level);
   return mergeGeometries([half(0, 1), half(Math.PI / 2, dark)])!;
 }
 

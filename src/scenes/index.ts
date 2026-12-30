@@ -4,6 +4,8 @@ import { Bars } from './bars';
 import { Columns } from './columns';
 import type { Scene } from './common';
 import { Lattice } from './lattice';
+import { Radar } from './radar';
+import { Shockwave } from './shockwave';
 import { Spheres } from './spheres';
 import { Stripes } from './stripes';
 import { Tiles } from './tiles';
@@ -22,4 +24,6 @@ export const scenes: Record<string, () => Scene> = {
   arcs: () => new Arcs(),
   tiles: () => new Tiles(),
   weave: () => new Weave(),
+  radar: () => new Radar(),
+  shockwave: () => new Shockwave(),
 };

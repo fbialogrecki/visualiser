@@ -37,7 +37,7 @@ export interface Settings {
     symmetry: boolean;
     wave: boolean;
     perScene: boolean;
-    counter: boolean; // lamps go dark while the background is white
+    counter: boolean; // lamps dim while the background is white
     breathing: boolean;
   };
   fixtures: Fixture[];

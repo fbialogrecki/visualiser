@@ -5,7 +5,7 @@ import { channelsOf, defaultParams, modelOf, models, type ModelId } from './mode
 import { BaseColor, pack, type Output } from './pack';
 
 const DT = 0.04;
-const [LEFT, RIGHT, TOP_LEFT] = [0, 1, 2];
+const [LEFT, RIGHT, TOP_LEFT, TOP_RIGHT] = [0, 1, 2, 3];
 // addresses in the default fixture list, zero-based
 const PILOT_L = 0;
 const PILOT_R = 15;
@@ -117,7 +117,7 @@ test('dim: 0.4 s down, back after the touch, constant coverage has no lasting ef
   accent[LEFT] = 0.3;
   run(0.6);
   const low = run(0.1)[PAR_L]!;
-  expect(Math.abs(low - rest * 0.2)).toBeLessThan(2);
+  expect(Math.abs(low - rest * 0.48)).toBeLessThan(2);
   expect(run(0.1)[PAR_R]).toBe(rest); // other side untouched
   accent[LEFT] = 0;
   expect(run(2.5)[PAR_L]).toBe(rest);
@@ -181,23 +181,71 @@ test('wave: the head reacts first, the par 0.3 s later', () => {
   expect(par - head).toBeLessThan(0.4);
 });
 
-test('no dimmer: goes dark for at least 0.5 s, returns, never flickers', () => {
+test('no dimmer: never goes out, spins faster and moves on to the next pattern', () => {
   const { accent, run } = rig((s) => (s.lights.gap = 0.5));
-  let darkFor = 0;
-  let dark = 0;
+  const patterns = new Set<number>();
+  let fastest = 255;
   run(60, (frame, t) => {
-    accent[TOP_LEFT] = t % 1.7 < 0.2 ? 0.5 : 0;
-    if (frame[QUAD + 3] === 0) darkFor += DT;
-    else {
-      if (darkFor) {
-        dark++;
-        expect(darkFor).toBeGreaterThan(0.45);
-      }
-      darkFor = 0;
-    }
-    expect(frame[REVO]).toBe(50);
+    accent[TOP_LEFT] = accent[TOP_RIGHT] = t % 4 < 0.2 ? 0.5 : 0;
+    expect([frame[QUAD + 3], frame[REVO]]).toEqual([255, 50]);
+    expect(frame[QUAD + 1]).toBeGreaterThanOrEqual(40);
+    expect(frame[QUAD + 1]).toBeLessThanOrEqual(112);
+    fastest = Math.min(fastest, frame[QUAD + 1]!);
+    patterns.add(frame[REVO + 1]!);
   });
-  expect(dark).toBeGreaterThan(5);
+  expect(fastest).toBeLessThan(70);
+  expect(patterns.size).toBe(12);
+});
+
+test('light from a scene: lamps rest lower, swell one after another by position, and the edges stay silent', () => {
+  const { s, engine, f } = rig();
+  let front = -9; // a wall of light moving from left to right
+  const scene = { ...f, directed: 1, light: (x: number) => (x < front ? Math.exp(-(front - x) * 2) : 0) };
+  const at = [PAR_L, PILOT_L + 1, QUAD + 1, REVO + 2, PILOT_R + 1, PAR_R];
+  const play = (frames: number, each?: () => void) => {
+    for (let i = 0; i < frames; i++) {
+      front += DT * 0.8;
+      engine.update(scene, [i % 50 < 9 ? 1 : 0, 0, 0, 0], 0.2, null);
+      each?.();
+    }
+  };
+  play(100);
+  const rest = at.map((i) => engine.frame[i]!);
+  expect(rest[0]).toBe(Math.round(255 * s.lights.brightness * (1 - 0.5 * s.lights.strength)));
+  expect(rest[5]).toBe(rest[0]!);
+  front = -2.6;
+  const seen: number[] = at.map(() => 0);
+  play(175, () => at.forEach((i, k) => (seen[k] ||= Math.abs(engine.frame[i]! - rest[k]!) > 20 ? front : 0)));
+  expect(seen.every(Boolean)).toBe(true);
+  expect(seen).toEqual([...seen].sort((a, b) => a - b));
+});
+
+test('no lamp ever goes out while the lights are on', () => {
+  for (const effect of ['dim', 'flash'] as const) {
+    const { accent, f, engine } = rig((s) => Object.assign(s.lights, { effect, strength: 1, gap: 0, sensitivity: 1, breathing: true }));
+    for (let i = 0; i < 20_000; i++) {
+      const t = i * DT;
+      for (let z = 0; z < 4; z++) accent[z] = Math.sin(t * (1 + z)) > 0.7 ? 1 : 0;
+      f.inversion = Math.max(0, Math.sin(t / 9));
+      const frame = engine.update({ ...f, directed: Math.max(0, Math.sin(t / 31)), light: (x, y) => Math.sin(t * 2 + x + y) }, accent, i % 99 < 50 ? 1 : 0, null);
+      // 35% of the resting level, less the 15% of breathing
+      expect(Math.min(frame[PAR_L]!, frame[PAR_R]!, frame[PILOT_L + 1]!, frame[PILOT_R + 1]!)).toBeGreaterThan(178 * 0.35 * 0.85 - 1);
+      expect([frame[QUAD + 3], frame[REVO]]).toEqual([255, 50]);
+    }
+  }
+});
+
+test('a scene cannot flash the lamps more than twice per second', () => {
+  const { engine, f, s } = rig();
+  s.lights.strength = 1;
+  let flashes = 0;
+  let up = false;
+  for (let i = 0; i < 60 / DT; i++) {
+    const v = engine.update({ ...f, directed: 1, light: () => (i % 3 ? 0 : 1) }, [0, 0, 0, 0], 0, null)[PAR_L]!;
+    if (!up && v > 200) flashes++;
+    up = v > (up ? 150 : 200);
+  }
+  expect(flashes).toBeLessThanOrEqual(120);
 });
 
 test('symmetry: identical sides and mirrored heads', () => {
@@ -208,7 +256,6 @@ test('symmetry: identical sides and mirrored heads', () => {
     f.progress = t > 60 && t < 80 ? (t - 60) / 20 : 0;
     expect([...frame.slice(PAR_L, PAR_L + 4)]).toEqual([...frame.slice(PAR_R, PAR_R + 4)]);
     expect(frame[PILOT_L + 1]).toBe(frame[PILOT_R + 1]!);
-    expect(frame[QUAD + 3]! > 0).toBe(frame[REVO]! > 0);
     const pos = (a: number, coarse: number, fine: number) => frame[a + coarse]! + frame[a + fine]! / 256 - 128;
     expect(pos(PILOT_L, 4, 12) + pos(PILOT_R, 4, 12)).toBeCloseTo(0, 1);
     expect(pos(PILOT_L, 5, 13)).toBe(pos(PILOT_R, 5, 13));
@@ -217,7 +264,7 @@ test('symmetry: identical sides and mirrored heads', () => {
   accent.fill(0);
   run(10);
   accent[RIGHT] = 0.5;
-  expect(run(0.6)[PILOT_L + 1]).toBeLessThan(60);
+  expect(run(0.6)[PILOT_L + 1]).toBeLessThan(100);
 });
 
 test('crossfade: both heads swing to the inner end of their range', () => {
@@ -254,14 +301,14 @@ test('heads stay in range and below the slew limit when progress jumps', () => {
   }
 });
 
-test('counter: a white background darkens everything', () => {
+test('counter: a white background dims the lamps but does not switch them off', () => {
   const { s, f, run } = rig();
   f.inversion = 1;
   let frame = run(1);
-  expect([frame[PILOT_L + 1], frame[PAR_L], frame[QUAD + 3], frame[REVO]]).toEqual([0, 0, 0, 0]);
+  expect([frame[PILOT_L + 1], frame[PAR_L], frame[QUAD + 3], frame[REVO]]).toEqual([62, 62, 255, 50]);
   s.lights.counter = false;
   frame = run(1);
-  expect(Math.min(frame[PILOT_L + 1]!, frame[PAR_L]!, frame[QUAD + 3]!, frame[REVO]!)).toBeGreaterThan(0);
+  expect([frame[PILOT_L + 1], frame[PAR_L]]).toEqual([179, 179]);
 });
 
 test('breathing: pars only, within 15%', () => {
@@ -322,7 +369,7 @@ test('extreme input never breaks the state', () => {
   expect(frame[PILOT_L + 1]).toBe(179);
   expect(Math.abs(frame[PILOT_L + 4]! - 128)).toBeLessThanOrEqual(12);
   accent[LEFT] = 0.5;
-  expect(run(0.6)[PILOT_L + 1]).toBeLessThan(60);
+  expect(run(0.6)[PILOT_L + 1]).toBeLessThan(100);
 });
 
 test('12 hours: state stays bounded and still reacts', () => {
@@ -341,5 +388,5 @@ test('12 hours: state stays bounded and still reacts', () => {
   accent[LEFT] = 0;
   run(60);
   accent[LEFT] = 0.5;
-  expect(run(0.6)[PILOT_L + 1]).toBeLessThan(60);
+  expect(run(0.6)[PILOT_L + 1]).toBeLessThan(100);
 });

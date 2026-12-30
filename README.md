@@ -31,7 +31,7 @@ Moving the mouse shows a gear in the corner that opens the settings.
 
 - `?speed=20` multiplies the clock
 - `?scene=stripes` starts with that scene (`spheres`, `columns`, `bars`, `stripes`, `lattice`, `wave`, `tunnel`, `arcs`,
-  `tiles`, `weave`)
+  `tiles`, `weave`, `radar`, `shockwave`)
 - `?seed=42` fixes the random seed
 
 `window.__viz` in the console exposes `renderer`, `sched` and the live scenes (e.g. `__viz.renderer.info.memory`).
@@ -42,7 +42,7 @@ Moving the mouse shows a gear in the corner that opens the settings.
 - `src/settings.ts` user settings: defaults, validation, storage
 - `src/panel.ts` the settings panel
 - `src/lights/` lamps: `edges.ts` measures the picture on the GPU, `engine.ts` turns that into effects, `pack.ts` into DMX
-  channels, `link.ts` sends them to the server; `looks.ts` holds the lamp layout per scene, `types.ts` the protocol
+  channels, `link.ts` sends them to the server; `looks.ts` holds the lamp look per scene, `layout.ts` where the lamps hang, `types.ts` the protocol
 - `serve.ts`, `src/artnet.ts` web server and Art-Net output
 - `src/scheduler.ts` scene order, durations, crossfades, inversion (no Three.js)
 - `src/scenes/` one file per scene; `common.ts` holds the shared interface and helpers
@@ -52,7 +52,8 @@ Moving the mouse shows a gear in the corner that opens the settings.
 
 Create `src/scenes/mything.ts` with a class extending `BaseScene` (implement `build(rng)` and `animate(t, dt)`),
 then add one entry to the list in `src/scenes/index.ts`. The tests cover every registered scene.
-Optionally give it a lamp layout in `src/lights/looks.ts`.
+Optionally give it a lamp look in `src/lights/looks.ts`. A scene can also drive the lamps itself: implement `light(x, y)`,
+as `radar` and `shockwave` do. It returns how much light reaches a point around the picture right now.
 
 ## Adding a lamp model
 

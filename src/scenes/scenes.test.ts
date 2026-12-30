@@ -1,11 +1,11 @@
 import { afterAll, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import { makeRng } from '../rng';
-import { settings } from '../settings';
+import { xOf, yOf } from '../lights/layout';
+import { defaults, settings } from '../settings';
 import type { Scene } from './common';
 import { scenes } from './index';
 
-const NEW = ['tunnel', 'arcs', 'tiles', 'weave']; // composed with the stage lamps in mind, unlike the older scenes
 const MAX_INSTANCES = 2400; // per scene, over every seed
 const MAX_DRAWS = 6;
 
@@ -104,10 +104,10 @@ for (const [name, make] of Object.entries(scenes)) {
     rates.sort((a, b) => a - b);
     const mean = rates.reduce((a, b) => a + b) / rates.length;
     console.log(`${name}: ${mean.toFixed(1)} arrivals/min (${rates[0]!.toFixed(1)} to ${rates.at(-1)!.toFixed(1)})`);
-    if (NEW.includes(name)) {
-      expect(mean).toBeGreaterThan(4);
-      expect(mean).toBeLessThan(20);
-    }
+    if (make().light) return; // this one moves the lamps itself, see the next tests
+    // often enough for the stage lamps to live, rarely enough for single effects to read
+    expect(mean).toBeGreaterThan(4);
+    expect(mean).toBeLessThan(20);
   });
 }
 
@@ -136,8 +136,8 @@ function pops(make: () => Scene, seed: number) {
   };
   for (const m of list) m.geometry.computeBoundingBox();
   let n = 0;
-  for (let t = 0; t < 120; t += 0.05) {
-    s.update(0.05, 1000 + t, 0);
+  for (let t = 0; t < 120; t += 0.1) {
+    s.update(0.1, 1000 + t, 0);
     s.camera.updateMatrixWorld();
     list.forEach((m, j) => {
       const now = m.instanceMatrix.array;
@@ -159,5 +159,30 @@ for (const [name, make] of Object.entries(scenes)) {
     let n = 0;
     for (let seed = 1; seed <= 12; seed++) n += pops(make, seed);
     expect(n).toBe(0);
+  }, 30_000);
+}
+
+for (const [name, make] of Object.entries(scenes)) {
+  if (!make().light) continue;
+  test(`${name}: its light reaches every lamp at a steady, calm pace`, () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const s = make();
+      s.init(makeRng(seed));
+      const lamps = defaults().fixtures.map((f) => ({ x: xOf(f), y: yOf(f), hits: [] as number[], on: false }));
+      for (let t = 0; t < 120; t += 0.05) {
+        s.update(0.05, 1000 + t, 0);
+        for (const l of lamps) {
+          const v = s.light!(l.x, l.y);
+          if (!(v >= 0 && v <= 1)) throw new Error(`light ${v}, seed ${seed}, t ${t}`);
+          if (v > 0.8 && !l.on && t > 0) l.hits.push(t);
+          l.on = v > 0.5;
+        }
+      }
+      s.dispose();
+      for (const l of lamps) {
+        expect(l.hits.length).toBeGreaterThan(5);
+        for (let i = 1; i < l.hits.length; i++) expect(l.hits[i]! - l.hits[i - 1]!).toBeGreaterThan(3);
+      }
+    }
   });
 }

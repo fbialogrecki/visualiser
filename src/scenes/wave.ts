@@ -1,58 +1,68 @@
-// A field of dots seen straight from above, riding slow simplex-noise waves that travel across the frame.
-// Height reads as dot size and brightness (higher = closer = bigger, brighter). Slow roll around the centre.
+// A halftone of round dots: slow noise drifting across the frame swells them into winding bands, like contour lines on
+// a map, and shrinks them to specks in between. Slow roll around the centre.
 import * as THREE from 'three';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import type { Rng } from '../rng';
-import { accentShare, BaseScene, pair, place, type Ref } from './common';
+import { accentShare, BaseScene, dim, pair, place, wrap, type Ref } from './common';
+
+const TAU = Math.PI * 2;
 
 export class Wave extends BaseScene {
   private noise!: SimplexNoise;
-  private dots: { ref: Ref; x: number; z: number }[] = [];
-  private r = 0.1;
-  private amp = 1;
-  private scale = 0.1;
+  private dots: { ref: Ref; x: number; y: number }[] = [];
+  private dist = 1;
+  private pitch = 0.1;
+  private scale = 1;
+  private bands = 1; // radians per unit of noise: more = more, thinner bands
   private flow = [0, 0];
-  private speed = 0.05;
+  private speed = 0;
+  private travel = 0;
+  private sharp = 1;
   private roll = 0;
   private ph = 0;
 
   protected build(rng: Rng) {
     this.noise = new SimplexNoise({ random: rng });
-    const height = rng.range(16, 24);
-    this.amp = rng.range(2, 4.5);
-    this.scale = rng.range(0.04, 0.09);
-    this.speed = rng.range(0.03, 0.06);
-    const a = rng.range(0, Math.PI * 2);
-    const v = rng.range(0.6, 1.4);
+    this.dist = 1 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)); // the frame is 2 units tall here
+    this.pitch = rng.range(0.098, 0.14);
+    this.scale = rng.range(0.35, 0.65);
+    this.bands = rng.range(4, 8);
+    const a = rng.range(0, TAU);
+    const v = rng.range(0.03, 0.06);
     this.flow = [Math.cos(a) * v, Math.sin(a) * v];
+    this.speed = rng.range(0.012, 0.022);
+    this.travel = rng.range(0.12, 0.25) * rng.pick([-1, 1]);
+    this.sharp = rng.range(1, 2.2);
     this.roll = rng.range(0.004, 0.01) * rng.pick([-1, 1]);
-    this.ph = rng.range(0, 6.3);
-    this.fog(height - this.amp, height + this.amp * 1.6); // low dots fade towards black
-    this.camera.position.set(0, height, 0);
+    this.ph = rng.range(0, TAU);
 
-    const reach = this.cover * (height + this.amp);
-    const gap = Math.max(reach * 0.045, rng.range(1.3, 2)); // keeps the field under ~1800 dots
-    this.r = gap * rng.range(0.07, 0.12); // >= 4 px across at the lowest point on 1080p
-    const n = Math.ceil(reach / gap);
-    const flags: boolean[] = [];
+    const reach = this.cover * this.dist + this.pitch;
+    const rowGap = this.pitch * Math.sqrt(0.75); // every other row is shifted by half a dot
+    const m = Math.ceil(reach / rowGap);
+    const n = Math.ceil(reach / this.pitch);
     const pos: number[][] = [];
-    const lines = Array.from({ length: 2 * n + 1 }, () => rng() < accentShare(0.1));
-    for (let ix = -n; ix <= n; ix++)
-      for (let iz = -n; iz <= n; iz++) {
-        if (Math.hypot(ix, iz) * gap > reach) continue;
-        pos.push([ix * gap, iz * gap]);
-        flags.push(lines[iz + n]!);
+    for (let iy = -m; iy <= m; iy++)
+      for (let ix = -n; ix <= n; ix++) {
+        const x = (ix + (iy & 1) / 2) * this.pitch;
+        const y = iy * rowGap;
+        if (Math.hypot(x, y) < reach) pos.push([x, y]);
       }
-    const refs = pair(this.scene, new THREE.SphereGeometry(1, 12, 8), this.look, flags);
-    refs.forEach((ref, i) => this.dots.push({ ref, x: pos[i]![0]!, z: pos[i]![1]! }));
+    const share = accentShare(0.05);
+    pair(this.scene, new THREE.CircleGeometry(1, 24), this.look, pos.map(() => rng() < share)).forEach((ref, i) => {
+      dim(ref, ref.accent ? 1 : rng.range(0.65, 1));
+      this.dots.push({ ref, x: pos[i]![0]!, y: pos[i]![1]! });
+    });
   }
 
   protected animate(t: number) {
-    const { scale: s, amp, r, flow } = this;
-    const w = t * this.speed;
-    const fx = t * flow[0]! * s;
-    const fz = t * flow[1]! * s;
-    for (const d of this.dots) place(d.ref, d.x, amp * this.noise.noise3d(d.x * s - fx, d.z * s - fz, w), d.z, r);
-    this.camera.rotation.set(-Math.PI / 2, 0, this.ph + t * this.roll); // straight down, rolled about the view axis
+    const { scale: s, pitch, flow, bands, sharp } = this;
+    const fx = t * flow[0]!;
+    const fy = t * flow[1]!;
+    const w = wrap(t * this.travel, TAU);
+    for (const d of this.dots) {
+      const h = 0.5 + 0.5 * Math.sin(this.noise.noise3d((d.x - fx) * s, (d.y - fy) * s, t * this.speed) * bands - w);
+      place(d.ref, d.x, d.y, -this.dist, pitch * (0.07 + 0.4 * h ** sharp));
+    }
+    this.camera.rotation.set(0, 0, wrap(this.ph + t * this.roll, TAU));
   }
 }

@@ -40,6 +40,10 @@ export interface FrameInfo {
   a: THREE.Texture; // current scene (linear values when sampled)
   b: THREE.Texture; // next scene, or the same texture as `a`
   blend: number; // 0..1 mix from a to b
+  /** 0..1: how much the scenes drive the lamps themselves, through `light`, instead of through the frame edges. */
+  directed: number;
+  /** Light the scenes send to a point around the picture, see layout.ts. */
+  light(x: number, y: number): number;
 }
 
 export interface Lights {

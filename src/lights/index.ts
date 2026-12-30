@@ -42,7 +42,7 @@ export function createLights(renderer: THREE.WebGLRenderer): Lights {
       link.configure(JSON.stringify({ type: 'config', host, net, subnet, universe, calm: engine.calmFrame() } satisfies Config));
     }
     link.start();
-    link.frame(engine.update({ dt, scene: f.scene, progress: f.progress, inversion: f.inversion }, edges.accent, edges.light, testing()));
+    link.frame(engine.update({ ...f, dt }, edges.accent, edges.light, testing()));
     edges.sample(f); // last: whatever goes wrong on the GPU, the lamps already have their frame
   }
 
