@@ -110,3 +110,54 @@ for (const [name, make] of Object.entries(scenes)) {
     }
   });
 }
+
+// Looping shapes jump from one end of their path to the other. Both ends must be out of sight (off screen, behind the
+// camera or at least 90% faded by the fog), or the shape pops in or out of the picture.
+function pops(make: () => Scene, seed: number) {
+  const s = make();
+  s.init(makeRng(seed));
+  const list = meshes(s);
+  const before = list.map((m) => new Float32Array(m.instanceMatrix.array.length));
+  const m4 = new THREE.Matrix4();
+  const p = new THREE.Vector3();
+  const visible = (m: THREE.InstancedMesh, e: ArrayLike<number>, i: number) => {
+    const box = m.geometry.boundingBox!;
+    const fog = s.scene.fog as THREE.Fog | null;
+    m4.fromArray(e, i * 16);
+    for (let k = 0; k < 33 * 9; k++) {
+      p.set((k % 3) / 2, (Math.floor(k / 3) % 3) / 2, Math.floor(k / 9) / 32); // z is the long side of the stripes
+      p.multiply(box.max.clone().sub(box.min)).add(box.min).applyMatrix4(m4).applyMatrix4(s.camera.matrixWorldInverse);
+      const depth = -p.z;
+      if (depth < s.camera.near || (fog && depth > fog.near + (fog.far - fog.near) * 0.9)) continue;
+      p.applyMatrix4(s.camera.projectionMatrix);
+      if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1) return true;
+    }
+    return false;
+  };
+  for (const m of list) m.geometry.computeBoundingBox();
+  let n = 0;
+  for (let t = 0; t < 120; t += 0.05) {
+    s.update(0.05, 1000 + t, 0);
+    s.camera.updateMatrixWorld();
+    list.forEach((m, j) => {
+      const now = m.instanceMatrix.array;
+      const old = before[j]!;
+      for (let i = 0; t > 0 && i < m.count; i++) {
+        const c = i * 16 + 12;
+        const far = Math.hypot(now[c]! - old[c]!, now[c + 1]! - old[c + 1]!, now[c + 2]! - old[c + 2]!) > 5;
+        if (far && (visible(m, old, i) || visible(m, now, i))) n++;
+      }
+      old.set(now);
+    });
+  }
+  s.dispose();
+  return n;
+}
+
+for (const [name, make] of Object.entries(scenes)) {
+  test(`${name}: nothing pops in or out when it loops`, () => {
+    let n = 0;
+    for (let seed = 1; seed <= 12; seed++) n += pops(make, seed);
+    expect(n).toBe(0);
+  });
+}

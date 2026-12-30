@@ -1,11 +1,12 @@
 // A corridor seen from a low camera: dashed stripes on the floor and ceiling converge to the centre and flow
-// towards the viewer, with black blocks passing by and occluding them. Slow roll only.
+// away from the viewer, with black blocks passing by and occluding them. Slow roll only.
 import * as THREE from 'three';
 import type { Rng } from '../rng';
 import { accentShare, BaseScene, dim, instanced, pair, place, wrap, type Ref } from './common';
 
 const FAR = 120;
-const LOOP = FAR + 12; // everything loops beyond the fog end, so nothing pops in
+const NEAR = 8; // everything starts this far behind the camera and slides in past the screen edge
+const LOOP = FAR + 12; // everything loops beyond the fog end, so nothing pops out
 
 export class Stripes extends BaseScene {
   private dashes: { ref: Ref; x: number; y: number; w: number; len: number; z0: number; loop: number }[] = [];
@@ -20,7 +21,7 @@ export class Stripes extends BaseScene {
     const height = rng.range(3, 7);
     this.camera.position.y = height * rng.range(0.25, 0.45);
 
-    const specs: { x: number; y: number; w: number; len: number; z0: number; loop: number; accent: boolean }[] = [];
+    const specs: { x: number; y: number; w: number; len: number; z0: number; loop: number; level: number; accent: boolean }[] = [];
     for (const y of [0, height]) {
       const half = rng.range(14, 30);
       for (let x = -half; x < half; ) {
@@ -29,15 +30,19 @@ export class Stripes extends BaseScene {
         const solid = rng() < 0.25; // some stripes are long rails, the rest dashed
         const len = solid ? LOOP : rng.range(4, 30);
         const period = solid ? LOOP : len + rng.range(2, 14);
-        const count = Math.ceil(LOOP / period);
+        const count = Math.ceil((LOOP + len) / period); // the whole length has to pass the fog end
         const z0 = rng.range(0, period);
-        for (let k = 0; k < count; k++) specs.push({ x: x + w / 2, y, w, len, z0: z0 + k * period, loop: count * period, accent });
+        const rail = rng.range(0.55, 1); // one brightness, so the joints of a rail do not show
+        for (let k = 0; k < count; k++) {
+          const level = solid ? rail : rng.range(0.55, 1);
+          specs.push({ x: x + w / 2, y, w, len, z0: z0 + k * period, loop: count * period, level, accent });
+        }
         x += w + rng.range(1, 4.5);
       }
     }
     const refs = pair(this.scene, new THREE.BoxGeometry(1, 1, 1), this.look, specs.map((s) => s.accent));
     specs.forEach((s, i) => {
-      dim(refs[i]!, rng.range(0.55, 1));
+      dim(refs[i]!, s.level);
       this.dashes.push({ ref: refs[i]!, x: s.x, y: s.y, w: s.w, len: s.len, z0: s.z0, loop: s.loop });
     });
 
@@ -56,10 +61,10 @@ export class Stripes extends BaseScene {
   protected animate(t: number) {
     const go = t * this.speed;
     for (const s of this.dashes) {
-      const z = 8 - wrap(s.z0 + go, s.loop); // nearest end runs past the camera, far end is beyond the fog
-      place(s.ref, s.x, s.y, z - s.len / 2, s.w, 0.02, s.len);
+      const z = NEAR - wrap(s.z0 + go, s.loop); // the leading end; the rest follows behind the camera
+      place(s.ref, s.x, s.y, z + s.len / 2, s.w, 0.02, s.len);
     }
-    for (const b of this.boxes) place(b.ref, b.x, b.y, 8 - wrap(b.z0 + go, LOOP), b.w, b.h, b.d);
+    for (const b of this.boxes) place(b.ref, b.x, b.y, NEAR - wrap(b.z0 + go, LOOP), b.w, b.h, b.d);
     this.camera.rotation.set(0, 0, Math.sin(t * 0.01 + this.ph) * 0.1);
   }
 }
