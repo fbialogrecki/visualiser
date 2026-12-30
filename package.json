@@ -1,0 +1,21 @@
+{
+  "name": "visualiser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun serve.ts --dev",
+    "build": "rm -rf dist && bun build ./index.html --outdir dist --minify",
+    "start": "bun serve.ts",
+    "party": "trap 'exit 0' INT TERM; while true; do bun serve.ts; sleep 1; done",
+    "show": "chromium-browser --kiosk --user-data-dir=$HOME/.config/visualiser-chromium --no-first-run --hide-crash-restore-bubble --disable-domain-blocking-for-3d-apis --disable-gpu-process-crash-limit http://127.0.0.1:4600",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2"
+  }
+}

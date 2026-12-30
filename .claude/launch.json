@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "dev", "runtimeExecutable": "bun", "runtimeArgs": ["run", "dev"], "port": 4600 },
+    { "name": "dist", "runtimeExecutable": "env", "runtimeArgs": ["PORT=4601", "bun", "run", "start"], "port": 4601 }
+  ]
+}

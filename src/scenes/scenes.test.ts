@@ -1,0 +1,112 @@
+import { afterAll, expect, test } from 'bun:test';
+import * as THREE from 'three';
+import { makeRng } from '../rng';
+import { settings } from '../settings';
+import type { Scene } from './common';
+import { scenes } from './index';
+
+const NEW = ['tunnel', 'arcs', 'tiles', 'weave']; // composed with the stage lamps in mind, unlike the older scenes
+const MAX_INSTANCES = 2400; // per scene, over every seed
+const MAX_DRAWS = 6;
+
+const freq = settings.accentFreq;
+afterAll(() => {
+  settings.accentFreq = freq;
+});
+
+const meshes = (s: { scene: THREE.Scene }) => s.scene.children.filter((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh[];
+const finite = (a: ArrayLike<number>) => {
+  for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i]!)) return false;
+  return true;
+};
+
+for (const [name, make] of Object.entries(scenes)) {
+  test(`${name}: 200 seeds stay finite, bounded and disposable`, () => {
+    let most = 0;
+    let draws = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      settings.accentFreq = [0, 0.5, 1][seed % 3]!;
+      const s = make();
+      s.init(makeRng(seed * 7919));
+      const list = meshes(s);
+      for (const t of [0, 1000, 1e6]) {
+        for (const inversion of [0, 1]) s.update(0.016, t, inversion);
+        s.camera.updateMatrixWorld();
+        if (!finite(s.camera.matrixWorld.elements)) throw new Error(`camera, seed ${seed}, t ${t}`);
+        for (const m of list) if (!finite(m.instanceMatrix.array)) throw new Error(`matrix, seed ${seed}, t ${t}`);
+      }
+      for (const m of list) if (m.instanceColor && !finite(m.instanceColor.array)) throw new Error(`colour, seed ${seed}`);
+      most = Math.max(most, list.reduce((a, m) => a + m.count, 0));
+      draws = Math.max(draws, s.scene.children.length);
+
+      let freed = 0;
+      for (const m of list) {
+        m.geometry.addEventListener('dispose', () => freed++);
+        (m.material as THREE.Material).addEventListener('dispose', () => freed++);
+        m.addEventListener('dispose', () => freed++);
+      }
+      s.dispose();
+      expect(freed).toBeGreaterThanOrEqual(list.length * 2 + 1);
+    }
+    console.log(`${name}: up to ${most} instances, ${draws} draw calls`);
+    expect(most).toBeLessThanOrEqual(MAX_INSTANCES);
+    expect(draws).toBeLessThanOrEqual(MAX_DRAWS);
+  });
+}
+
+// Estimate for the stage lamps: an accent instance centre enters the left/right 15% or top 15% (two halves) of a 16:9
+// frame. Entries into one zone less than 3 s apart (the default gap between lamp effects) count as one.
+function arrivals(make: () => Scene, seed: number, minutes: number) {
+  const s = make();
+  s.init(makeRng(seed));
+  const accents = meshes(s).filter((m) => (m.material as THREE.MeshBasicMaterial).color === (s as any).look.accent);
+  const inside = accents.map((m) => new Uint8Array(m.count));
+  const last = [-9, -9, -9, -9];
+  const view = new THREE.Matrix4();
+  const p = new THREE.Vector3();
+  const step = 0.25;
+  let n = 0;
+  for (let t = 0; t < minutes * 60; t += step) {
+    s.update(step, 1000 + t, 0);
+    s.camera.updateMatrixWorld();
+    view.multiplyMatrices(s.camera.projectionMatrix, s.camera.matrixWorldInverse);
+    accents.forEach((m, j) => {
+      const e = m.instanceMatrix.array;
+      for (let i = 0; i < m.count; i++) {
+        p.set(e[i * 16 + 12]!, e[i * 16 + 13]!, e[i * 16 + 14]!).applyMatrix4(view);
+        const visible = p.z < 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
+        const zones = !visible ? 0 : (p.x < -0.7 ? 1 : 0) | (p.x > 0.7 ? 2 : 0) | (p.y > 0.7 ? (p.x < 0 ? 4 : 8) : 0);
+        const fresh = zones & ~inside[j]![i]!;
+        inside[j]![i] = zones;
+        for (let z = 0; z < 4; z++) {
+          if (!(fresh & (1 << z))) continue;
+          if (t > 0 && t - last[z]! > 3) n++;
+          last[z] = t;
+        }
+      }
+    });
+  }
+  s.dispose();
+  return n / minutes;
+}
+
+for (const [name, make] of Object.entries(scenes)) {
+  test(`${name}: accent arrivals at the frame edges`, () => {
+    settings.accentFreq = 0.5;
+    const rates: number[] = [];
+    for (let seed = 1; rates.length < 12; seed++) {
+      const probe = make();
+      probe.init(makeRng(seed));
+      const coloured = (probe as any).look.accentName !== 'none';
+      probe.dispose();
+      if (coloured) rates.push(arrivals(make, seed, 3));
+    }
+    rates.sort((a, b) => a - b);
+    const mean = rates.reduce((a, b) => a + b) / rates.length;
+    console.log(`${name}: ${mean.toFixed(1)} arrivals/min (${rates[0]!.toFixed(1)} to ${rates.at(-1)!.toFixed(1)})`);
+    if (NEW.includes(name)) {
+      expect(mean).toBeGreaterThan(4);
+      expect(mean).toBeLessThan(20);
+    }
+  });
+}
