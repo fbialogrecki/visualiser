@@ -19,12 +19,9 @@ timeout /t 3 /nobreak >nul
 set "FLAGS=--user-data-dir="%LOCALAPPDATA%\visualiser-browser" --no-first-run --hide-crash-restore-bubble --disable-domain-blocking-for-3d-apis --disable-gpu-process-crash-limit"
 set "CHROME="
 for %%P in ("%ProgramFiles%" "%ProgramFiles(x86)%" "%LOCALAPPDATA%") do if exist "%%~P\Google\Chrome\Application\chrome.exe" set "CHROME=%%~P\Google\Chrome\Application\chrome.exe"
-if defined CHROME (
-  start "" "%CHROME%" --kiosk %FLAGS% http://127.0.0.1:4600
-) else (
-  rem Edge forgets its settings in kiosk mode, so it gets a plain fullscreen window instead
-  start "" msedge --start-fullscreen %FLAGS% --app=http://127.0.0.1:4600
-)
+if not defined CHROME set "CHROME=msedge"
+rem not --kiosk: Esc could not leave it, and Edge forgets its settings there
+start "" "%CHROME%" --start-fullscreen %FLAGS% --app=http://127.0.0.1:4600
 exit /b
 
 :server

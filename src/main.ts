@@ -129,6 +129,11 @@ window.addEventListener('keydown', (e) => {
   if (key === 'n') sched.skip();
   if (key === 'arrowright') sched.step(1);
   if (key === 'arrowleft') sched.step(-1);
+  if (key === 'escape') {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    // The window was started fullscreen (windows.bat), which exitFullscreen() cannot end. Giving it a size does.
+    else if (matchMedia('(display-mode: fullscreen)').matches) resizeTo(screen.availWidth * 0.8, screen.availHeight * 0.8);
+  }
   if (key === 'f') {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void document.documentElement.requestFullscreen().catch(() => {});

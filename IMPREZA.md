@@ -40,7 +40,13 @@
 Przed imprezą: laptop na zasilaczu, w ustawieniach zasilania uśpienie i wyłączanie ekranu na „Nigdy”, zamknięcie pokrywy na
 „Nic nie rób”, wstrzymane aktualizacje Windows i tryb „Nie przeszkadzać”.
 
-Obraz zamyka się przez `Alt+F4`. Gdy niżej jest mowa o `Ctrl+C` w oknie `bun run party`, na Windowsie zamknij okno serwera.
+**Zamykanie na Windowsie:**
+
+1. Wyłącz **Sterowanie lampami** w ustawieniach, jeśli lampy mają zgasnąć.
+2. `Esc` wychodzi z pełnego ekranu, potem zamknij okno krzyżykiem. `Alt+F4` zamyka obraz od razu. `F` wraca na pełny ekran.
+3. Zamknij okno „Visualiser - serwer” na pasku zadań.
+
+Gdy niżej jest mowa o `Ctrl+C` w oknie `bun run party`, na Windowsie zamknij okno serwera.
 Ustawienia zapisują się osobno na każdym komputerze, więc lampy ustawiaj na tym, który będzie grał na imprezie.
 
 ## Pierwsze ustawienie lamp

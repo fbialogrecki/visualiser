@@ -23,7 +23,7 @@ On Windows run `windows.bat` instead of `party` and `show`; it needs Bun and the
 
 Moving the mouse shows a gear in the corner that opens the settings.
 
-- `F` toggle fullscreen
+- `F` toggle fullscreen, `Esc` leave it (also in the window opened by `windows.bat`, but not in the kiosk of `show`)
 - `N` crossfade to the next scene now
 - `→` / `←` switch to the next / previous scene in list order (1.5 s crossfade, for testing)
 
