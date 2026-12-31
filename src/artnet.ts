@@ -1,5 +1,6 @@
 // Art-Net output without any I/O, so the timing can be tested. The WebSocket contract is in lights/types.ts.
 import { isIPv4 } from 'node:net';
+import type { NetworkInterfaceInfo } from 'node:os';
 import { DMX_CHANNELS, type Config, type Stop } from './lights/types';
 
 const HEADER = 18;
@@ -25,6 +26,15 @@ function isLocal(host: unknown): boolean {
   const [a, b] = host.split('.').map(Number) as [number, number];
   return (
     a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+  );
+}
+
+const bits = (ip: string) => ip.split('.').reduce((n, part) => ((n << 8) | Number(part)) >>> 0, 0);
+
+/** Whether one of this computer's networks contains the node. Art-Net over UDP gives no answer that would tell. */
+export function inNetwork(host: string, interfaces: Record<string, NetworkInterfaceInfo[] | undefined>): boolean {
+  return Object.values(interfaces).some((list) =>
+    list?.some((i) => i.family === 'IPv4' && ((bits(i.address) ^ bits(host)) & bits(i.netmask)) === 0),
   );
 }
 

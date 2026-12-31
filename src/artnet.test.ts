@@ -1,10 +1,19 @@
 import { afterAll, expect, test } from 'bun:test';
-import { artDmx, createForwarder, parseMessage } from './artnet';
+import { artDmx, createForwarder, inNetwork, parseMessage } from './artnet';
 import type { Config, Stop } from './lights/types';
 
 const fill = (n: number) => new Array<number>(512).fill(n);
 const config: Config = { type: 'config', host: '127.0.0.1', net: 1, subnet: 2, universe: 3, calm: fill(7) };
 const stop: Stop = { type: 'stop', dark: fill(9) };
+
+test('inNetwork: only a network that contains the node counts', () => {
+  const on = (address: string, netmask: string) => ({ 'Wi-Fi': [{ address, netmask, family: 'IPv4' } as any], gone: undefined });
+  expect(inNetwork('192.168.4.1', on('192.168.4.101', '255.255.255.0'))).toBe(true);
+  expect(inNetwork('192.168.4.1', on('10.81.42.165', '255.255.0.0'))).toBe(false);
+  expect(inNetwork('192.168.4.1', on('192.168.5.101', '255.255.255.0'))).toBe(false);
+  expect(inNetwork('192.168.4.1', on('192.168.5.101', '255.255.0.0'))).toBe(true);
+  expect(inNetwork('192.168.4.1', {})).toBe(false);
+});
 
 test('ArtDmx packet bytes', () => {
   const frame = Uint8Array.from({ length: 512 }, (_, i) => i & 255);

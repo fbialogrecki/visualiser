@@ -14,7 +14,7 @@ export type Role =
   | 'panFine'
   | 'tiltFine'
   | 'focus'
-  | 'speed' // Pilot 250 pan/tilt speed, 0 slow .. 255 fast
+  | 'speed' // Pilot 250 pan/tilt speed, see the `speed` param
   | 'quadColor'
   | 'quadRotation'
   | 'quadShutter'
@@ -50,12 +50,14 @@ export const models = {
       '12ch': PILOT,
     },
     params: [
+      // The manual says 0 slow .. 255 fast, but on the real lamps 255 crawls. The slider is there to find the fast end.
+      { key: 'speed', label: 'Szybkość silników', min: 0, max: 255, def: 0 },
       { key: 'wheel', label: 'Koło kolorów', min: 0, max: 199, def: 24 },
       { key: 'focus', label: 'Ostrość', min: 0, max: 255, def: 128 },
       { key: 'panCenter', label: 'Obrót: środek', min: 0, max: 255, def: 128 },
-      { key: 'panRange', label: 'Obrót: zakres', min: 0, max: 60, def: 12 },
+      { key: 'panRange', label: 'Obrót: zakres', min: 0, max: 60, def: 30 },
       { key: 'tiltCenter', label: 'Pochylenie: środek', min: 0, max: 255, def: 128 },
-      { key: 'tiltRange', label: 'Pochylenie: zakres', min: 0, max: 60, def: 10 },
+      { key: 'tiltRange', label: 'Pochylenie: zakres', min: 0, max: 60, def: 18 },
     ],
   },
   tourled50: {

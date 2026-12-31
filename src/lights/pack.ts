@@ -6,9 +6,11 @@ import { channelsOf } from './models';
 export interface Output {
   level: number; // 0..1
   white: number; // 0..1, extra white during a flash
+  highlight?: number; // 0..1, crossfade from the base colour to pure white
   lit: boolean; // for fixtures without a dimmer
   pan: number; // 0..255, fractions go to the fine channel
   tilt: number;
+  fast?: boolean; // the head goes there as fast as it can, also without fine channels
   rotation: number;
   pattern: number;
 }
@@ -77,7 +79,10 @@ export function pack(out: Uint8Array, f: Fixture, o: Output, c: BaseColor) {
   const roles = channelsOf(f) ?? [];
   const scale = 255 * (roles.includes('dim') ? 1 : clamp01(o.level));
   const fine = roles.includes('panFine');
-  const band = o.white > FLASH_BAND ? c.flashBand : c.band;
+  const white = o.highlight ?? 0;
+  const band = white > 0.5 ? 3 : o.white > FLASH_BAND ? c.flashBand : c.band;
+  const rgb = scale * (1 - white);
+  const neutral = roles.includes('w') ? 0 : scale * white;
   const coarse = (x: number) => (fine ? Math.floor(clamp(x, 0, 255)) : byte(x));
   for (let i = 0; i < roles.length; i++) {
     let v = 0;
@@ -85,17 +90,17 @@ export function pack(out: Uint8Array, f: Fixture, o: Output, c: BaseColor) {
       case 'zero': break;
       case 'open': v = 255; break;
       case 'dim': v = 255 * o.level; break;
-      case 'r': v = c.r * scale; break;
-      case 'g': v = c.g * scale; break;
-      case 'b': v = c.b * scale; break;
-      case 'w': v = o.white * FLASH_WHITE * 255; break;
+      case 'r': v = c.r * rgb + neutral; break;
+      case 'g': v = c.g * rgb + neutral; break;
+      case 'b': v = c.b * rgb + neutral; break;
+      case 'w': v = o.white * FLASH_WHITE * 255 * (1 - white) + white * scale; break;
       case 'wheel': v = wheel(f); break;
       case 'pan': v = coarse(o.pan); break;
       case 'tilt': v = coarse(o.tilt); break;
       case 'panFine': v = Math.floor((clamp(o.pan, 0, 255) % 1) * 256); break;
       case 'tiltFine': v = Math.floor((clamp(o.tilt, 0, 255) % 1) * 256); break;
       case 'focus': v = param(f, 'focus', 128); break;
-      case 'speed': v = fine ? 255 : 120; break; // without fine channels the head itself has to smooth the coarse steps
+      case 'speed': v = fine || o.fast ? param(f, 'speed', 0) : 120; break; // without fine channels the head itself has to smooth the coarse steps
       case 'quadColor': v = QUAD_FIRST + 17 * band; break;
       case 'quadRotation': v = Math.min(245, o.rotation); break; // 250+ is sound mode
       case 'quadShutter': v = o.lit ? 255 : 0; break;

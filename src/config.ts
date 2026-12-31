@@ -21,9 +21,6 @@ export const config = {
   },
   vignette: 0.15, // 0 = off; darkening factor at the frame corners
   invFogReach: 2.5, // fog distances are multiplied by up to this at inversion = 1, so shapes stay near-black/red
-  // Internal render resolution cap; native below it. 2560*1440 is sharper on big screens but measured ~35 FPS
-  // during transitions on an Intel Iris Xe.
-  maxPixels: 1920 * 1080,
   msaa: 4, // anti-aliasing samples on the per-scene render targets (0, 2, 4, 8); lower it if a weak GPU drops frames
   maxDt: 0.1, // frame delta clamp
   cursorHideMs: 3000,

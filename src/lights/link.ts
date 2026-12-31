@@ -1,5 +1,5 @@
 // WebSocket client to serve.ts. One socket and at most one reconnect timer at any time.
-import { REPLACED, type Status, type Stop } from './types';
+import { REPLACED, type Network, type Status, type Stop } from './types';
 
 const RETRY_MS = 2000;
 const MAX_BUFFERED = 4096; // about 8 frames: the server is stalled, so drop frames instead of queueing them
@@ -64,6 +64,10 @@ export class Link {
       }
       this.status = 'connected';
       ws.send(this.config);
+    };
+    ws.onmessage = (e) => {
+      if (this.ws !== ws || this.goodbye) return;
+      this.status = (JSON.parse(e.data) as Network).ok ? 'connected' : 'offNetwork';
     };
     ws.onclose = (e) => {
       if (this.ws !== ws) return; // stopped on purpose

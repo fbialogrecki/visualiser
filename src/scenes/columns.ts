@@ -36,7 +36,7 @@ export class Columns extends BaseScene {
     }
 
     const ends = specs.flatMap((s) => (s.len > s.w ? [s.accent, s.accent] : [s.accent]));
-    const discs = pair(this.scene, new THREE.CircleGeometry(0.5, 28), this.look, ends);
+    const discs = pair(this.scene, new THREE.CircleGeometry(0.5, 56), this.look, ends);
     const long = specs.filter((s) => s.len > s.w);
     const bodies = pair(this.scene, new THREE.PlaneGeometry(1, 1), this.look, long.map((s) => s.accent));
     let d = 0;

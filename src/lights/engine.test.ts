@@ -1,22 +1,26 @@
 import { expect, test } from 'bun:test';
 import { defaults, type Settings, type Zone } from '../settings';
+import { makeRng } from '../rng';
+import { scenes } from '../scenes';
 import { Engine, SLEW } from './engine';
 import { channelsOf, defaultParams, modelOf, models, type ModelId } from './models';
 import { BaseColor, pack, type Output } from './pack';
 
 const DT = 0.04;
+const REST = defaults().lights.brightness * 255;
+const REST_BYTE = Math.round(REST);
 const [LEFT, RIGHT, TOP_LEFT, TOP_RIGHT] = [0, 1, 2, 3];
 // addresses in the default fixture list, zero-based
 const PILOT_L = 0;
-const PILOT_R = 15;
-const PAR_L = 30;
-const PAR_R = 34;
-const QUAD = 38;
-const REVO = 42;
+const PAR_L = 15;
+const QUAD = 19;
+const REVO = 23;
+const PAR_R = 27;
+const PILOT_R = 31;
 
 function rig(edit: (s: Settings) => void = () => {}) {
   const s = defaults();
-  s.lights.breathing = false;
+  Object.assign(s.lights, { breathing: false, pulse: 0, movement: 0 });
   edit(s);
   const engine = new Engine(s);
   const accent = [0, 0, 0, 0];
@@ -47,7 +51,7 @@ const packed = (model: ModelId, mode: string, o: Partial<Output> = {}, hex = '#f
 };
 
 test('pack: channel map of every model and mode', () => {
-  const pilot = [255, 255, 24, 0, 100, 50, 128, 0, 0, 0, 0, 255, 128, 64, 0];
+  const pilot = [255, 255, 24, 0, 100, 50, 128, 0, 0, 0, 0, 0, 128, 64, 0];
   const expected: Record<string, number[]> = {
     'pilot250 15ch': pilot,
     'pilot250 14ch': pilot.slice(0, 14),
@@ -67,6 +71,14 @@ test('pack: channel map of every model and mode', () => {
   }
 });
 
+test('pack: the motor speed of a Pilot is its setting, except where the head has to smooth coarse steps', () => {
+  for (const speed of [0, 200, 255]) {
+    expect(packed('pilot250', '15ch', {}, '#ff0000', { speed })[11]).toBe(speed);
+    expect(packed('pilot250', '12ch', {}, '#ff0000', { speed })[11]).toBe(120);
+    expect(packed('pilot250', '12ch', { fast: true }, '#ff0000', { speed })[11]).toBe(speed);
+  }
+});
+
 test('pack: level goes to the dimmer or into the colours, white only during a flash', () => {
   expect(packed('tourled50', 'ARC.2', { level: 0.5 })).toEqual([128, 0, 0, 0]);
   expect(packed('tourled50', 'AR2.D', { level: 0.5 })).toEqual([128, 255, 0, 0, 0]);
@@ -82,6 +94,51 @@ test('pack: nearest colour band, and base + white in a flash', () => {
   expect(['#ff0000', '#00ff00', '#0000ff', '#ffff00'].map((h) => band(h, 1))).toEqual([6, 8, 9, 11]);
   expect(packed('revo4', '4', { white: 1 })[2]).toBe(111); // RW: 103-119
 });
+
+test('pure white cues respect dimmers, RGB-only fixtures and the two effect light colour wheels', () => {
+  const cue = { level: 0.6, highlight: 1 };
+  expect(packed('tourled50', 'ARC.2', cue)).toEqual([0, 0, 0, 153]);
+  expect(packed('tourled50', 'AR2.D', cue)).toEqual([153, 0, 0, 0, 255]);
+  expect(packed('tourled50', 'AR1.D', cue)).toEqual([153, 255, 255, 255]);
+  expect(packed('quadPhaseHp', '4', cue)).toEqual([59, 112, 0, 255]);
+  expect(packed('revo4', '4', cue)).toEqual([50, 31, 60, 0]);
+});
+
+for (const scene of ['modular', 'silk', 'drift', 'puzzle', 'velvet', 'infinity']) {
+  test(`${scene}: the animation drives DMX without any edge input`, () => {
+    const visual = scenes[scene]!();
+    visual.init(makeRng(7));
+    const engine = new Engine(defaults());
+    const f = { dt: DT, scene, progress: 0, inversion: 0, directed: 1, light: visual.light!.bind(visual) };
+    const colors = new Set<number>();
+    const patterns = new Set<number>();
+    let active = false;
+    let white = 0;
+    let spread = 0;
+    for (let i = 0; i < 3000; i++) {
+      visual.update(DT, i * DT, 0);
+      const out = engine.update(f, [0, 0, 0, 0], 0, null);
+      if (out[PAR_L + 3]! > out[PAR_L]!) white++;
+      colors.add(out[REVO + 2]!);
+      patterns.add(out[REVO + 1]!);
+      active ||= engine.zones.left.active;
+      if (out[PILOT_L + 1]! > 220 && out[PILOT_L + 4]! < 120) spread++;
+      for (const start of [PILOT_L, PILOT_R]) {
+        expect(out[start + 2]).toBe(24);
+        expect(out[start + 14]).toBe(0);
+      }
+      expect(out[QUAD + 2]! + out[REVO + 3]!).toBe(0);
+      expect(out[PAR_L]! + out[PAR_L + 3]!).toBeGreaterThan(0);
+    }
+    visual.dispose();
+    expect(white).toBeGreaterThan(0);
+    expect(white).toBeLessThan(450);
+    expect(spread).toBeGreaterThan(0);
+    expect(colors).toEqual(new Set([9, 60]));
+    expect(patterns.size).toBeGreaterThan(1);
+    expect(active).toBe(true);
+  });
+}
 
 test('pack: the Pilot wheel never gets 5..7', () => {
   for (let wheel = -5; wheel < 300; wheel += 0.25) {
@@ -113,11 +170,11 @@ test('overlapping fixtures cannot reset a Pilot, and channels past 512 are dropp
 test('dim: 0.4 s down, back after the touch, constant coverage has no lasting effect', () => {
   const { accent, run } = rig((s) => (s.lights.wave = false));
   const rest = run(1)[PAR_L]!;
-  expect(rest).toBe(Math.round(0.7 * 255));
+  expect(rest).toBe(REST_BYTE);
   accent[LEFT] = 0.3;
   run(0.6);
   const low = run(0.1)[PAR_L]!;
-  expect(Math.abs(low - rest * 0.48)).toBeLessThan(2);
+  expect(low).toBe(Math.round(REST * (1 - 0.65 * defaults().lights.strength)));
   expect(run(0.1)[PAR_R]).toBe(rest); // other side untouched
   accent[LEFT] = 0;
   expect(run(2.5)[PAR_L]).toBe(rest);
@@ -197,6 +254,15 @@ test('no dimmer: never goes out, spins faster and moves on to the next pattern',
   expect(patterns.size).toBe(12);
 });
 
+test('Revo 4 walks through its patterns without any effect, and stands still with a pattern chosen by hand', () => {
+  for (const [perScene, count] of [[true, 12], [false, 1]] as const) {
+    const { run } = rig((s) => (s.lights.perScene = perScene));
+    const patterns = new Set<number>();
+    run(20, (frame) => patterns.add(frame[REVO + 1]!));
+    expect(patterns.size).toBe(count);
+  }
+});
+
 test('light from a scene: lamps rest lower, swell one after another by position, and the edges stay silent', () => {
   const { s, engine, f } = rig();
   let front = -9; // a wall of light moving from left to right
@@ -222,14 +288,14 @@ test('light from a scene: lamps rest lower, swell one after another by position,
 
 test('no lamp ever goes out while the lights are on', () => {
   for (const effect of ['dim', 'flash'] as const) {
-    const { accent, f, engine } = rig((s) => Object.assign(s.lights, { effect, strength: 1, gap: 0, sensitivity: 1, breathing: true }));
+    const { accent, f, engine } = rig((s) => Object.assign(s.lights, { effect, strength: 1, gap: 0, sensitivity: 1, breathing: true, pulse: 1 }));
     for (let i = 0; i < 20_000; i++) {
       const t = i * DT;
       for (let z = 0; z < 4; z++) accent[z] = Math.sin(t * (1 + z)) > 0.7 ? 1 : 0;
       f.inversion = Math.max(0, Math.sin(t / 9));
       const frame = engine.update({ ...f, directed: Math.max(0, Math.sin(t / 31)), light: (x, y) => Math.sin(t * 2 + x + y) }, accent, i % 99 < 50 ? 1 : 0, null);
-      // 35% of the resting level, less the 15% of breathing
-      expect(Math.min(frame[PAR_L]!, frame[PAR_R]!, frame[PILOT_L + 1]!, frame[PILOT_R + 1]!)).toBeGreaterThan(178 * 0.35 * 0.85 - 1);
+      expect(Math.min(frame[PILOT_L + 1]!, frame[PILOT_R + 1]!)).toBeGreaterThan(REST * 0.35 - 1);
+      expect(Math.min(frame[PAR_L]!, frame[PAR_R]!)).toBeGreaterThan(REST * 0.08 - 1); // the bottom of a pulse
       expect([frame[QUAD + 3], frame[REVO]]).toEqual([255, 50]);
     }
   }
@@ -272,7 +338,7 @@ test('crossfade: both heads swing to the inner end of their range', () => {
   f.progress = 0.5;
   const frame = run(10);
   expect(frame[PILOT_L + 4]).toBe(128 + s.fixtures[0]!.params.panRange!);
-  expect(frame[PILOT_R + 4]).toBe(128 - s.fixtures[1]!.params.panRange!);
+  expect(frame[PILOT_R + 4]).toBe(128 - s.fixtures[5]!.params.panRange!);
 });
 
 test('heads stay in range and below the slew limit when progress jumps', () => {
@@ -280,7 +346,7 @@ test('heads stay in range and below the slew limit when progress jumps', () => {
     const { s, f, run } = rig((s) => {
       s.fixtures = [fixture('pilot250', mode, 1, 'left'), fixture('pilot250', mode, 101, 'right')];
       Object.assign(s.fixtures[0]!.params, { panCenter: 20, panRange: 60, tiltCenter: 250, tiltRange: 60 });
-      s.lights.symmetry = false;
+      Object.assign(s.lights, { symmetry: false, movement: 1 });
     });
     const last = new Map<number, number>();
     run(300, (frame, t) => {
@@ -294,7 +360,7 @@ test('heads stay in range and below the slew limit when progress jumps', () => {
           expect(pos).toBeGreaterThanOrEqual(Math.max(0, centre - range));
           expect(pos).toBeLessThanOrEqual(Math.min(255, centre + range));
           const step = Math.abs(pos - (last.get(at) ?? pos));
-          expect(step).toBeLessThanOrEqual(mode === '15ch' ? SLEW * DT + 0.01 : 1);
+          expect(step).toBeLessThanOrEqual(SLEW * DT + (mode === '15ch' ? 0.01 : 1));
           last.set(at, pos);
         }
     });
@@ -305,24 +371,65 @@ test('counter: a white background dims the lamps but does not switch them off', 
   const { s, f, run } = rig();
   f.inversion = 1;
   let frame = run(1);
-  expect([frame[PILOT_L + 1], frame[PAR_L], frame[QUAD + 3], frame[REVO]]).toEqual([62, 62, 255, 50]);
+  const dim = Math.round(REST * 0.35);
+  expect([frame[PILOT_L + 1], frame[PAR_L], frame[QUAD + 3], frame[REVO]]).toEqual([dim, dim, 255, 50]);
   s.lights.counter = false;
   frame = run(1);
-  expect([frame[PILOT_L + 1], frame[PAR_L]]).toEqual([179, 179]);
+  expect([frame[PILOT_L + 1], frame[PAR_L]]).toEqual([REST_BYTE, REST_BYTE]);
 });
 
 test('breathing: pars only, within 15%', () => {
   const s = defaults();
+  s.lights.pulse = 0;
   const engine = new Engine(s);
   const seen = new Set<number>();
   for (let i = 0; i < 5000; i++) {
     const frame = engine.update({ dt: DT, scene: 'bars', progress: 0, inversion: 0 }, [0, 0, 0, 0], i % 500 < 250 ? 0.4 : 0.02, null);
     seen.add(frame[PAR_L]!);
-    expect(frame[PILOT_L + 1]).toBe(179);
+    expect(frame[PILOT_L + 1]).toBe(REST_BYTE);
   }
-  expect(Math.min(...seen)).toBeGreaterThanOrEqual(Math.floor(178.5 * 0.85));
-  expect(Math.max(...seen)).toBeLessThanOrEqual(Math.ceil(178.5 * 1.15));
+  expect(Math.min(...seen)).toBeGreaterThanOrEqual(Math.floor(REST * 0.85));
+  expect(Math.max(...seen)).toBeLessThanOrEqual(Math.ceil(REST * 1.15));
   expect(seen.size).toBeGreaterThan(20);
+});
+
+test('pulse: deep, slow, sides in turns, pars only', () => {
+  const { s, run } = rig((s) => (s.lights.pulse = defaults().lights.pulse));
+  const seen: [number, number][] = [];
+  let tops = 0;
+  let up = false;
+  run(36, (frame) => {
+    seen.push([frame[PAR_L]!, frame[PAR_R]!]);
+    expect(frame[PILOT_L + 1]).toBe(REST_BYTE);
+    if (!up && frame[PAR_L]! > 200) tops++;
+    up = frame[PAR_L]! > (up ? 100 : 200);
+  });
+  const left = seen.map((v) => v[0]);
+  expect(Math.max(...left)).toBeGreaterThan(220);
+  expect(Math.min(...left)).toBeLessThan(35);
+  expect(tops).toBeGreaterThanOrEqual(19);
+  expect(tops).toBeLessThanOrEqual(21);
+  for (const [l, r] of seen) if (l > 200) expect(r).toBeLessThan(60);
+  s.lights.symmetry = true;
+  run(4, (frame) => expect(frame[PAR_L]).toBe(frame[PAR_R]!));
+});
+
+test('movement: the default sweeps the whole range many times faster than zero', () => {
+  const travel = (movement: number) => {
+    const { run } = rig((s) => (s.lights.movement = movement));
+    let sum = 0;
+    let last = -1;
+    const at: number[] = [];
+    run(60, (frame) => {
+      const pan = frame[PILOT_L + 4]! + frame[PILOT_L + 12]! / 256;
+      if (last >= 0) sum += Math.abs(pan - last);
+      at.push((last = pan));
+    });
+    return { sum, span: Math.max(...at) - Math.min(...at) };
+  };
+  const fast = travel(defaults().lights.movement);
+  expect(fast.span).toBeGreaterThan(55);
+  expect(fast.sum).toBeGreaterThan(travel(0).sum * 3);
 });
 
 test('test mode: only the chosen fixture is lit', () => {
@@ -336,6 +443,42 @@ test('test mode: only the chosen fixture is lit', () => {
   expect(levels('gone')).toEqual([0, 0, 0, 0, 0, 0]);
 });
 
+test('test mode: a head jumps to the chosen position and back to the show', () => {
+  const { s, engine, f, run } = rig(); // `movement` is 0: the slowest heads
+  const accent = [0, 0, 0, 0];
+  const at = () => [...engine.frame.slice(PILOT_L + 4, PILOT_L + 6)];
+  const params = structuredClone(s.fixtures[0]!.params);
+  for (const [pan, tilt] of [[128, 90], [128, 166], [108, 166], [148, 166]] as const) {
+    engine.update(f, accent, 0, 'pilot-l', { pan, tilt });
+    expect(at()).toEqual([pan, tilt]); // in the first frame
+  }
+  engine.update(f, accent, 0, 'pilot-l');
+  expect(at()).toEqual([128, 128]); // no position: the centre from the settings
+  s.fixtures[0]!.params.tiltCenter = 60;
+  engine.update(f, accent, 0, 'pilot-l');
+  expect(at()).toEqual([128, 60]); // follows the slider at once
+  Object.assign(s.fixtures[0]!.params, params);
+  engine.update(f, accent, 0, 'pilot-l', { pan: 0, tilt: 255 });
+
+  const never = rig();
+  for (let i = 0; i < 7; i++) never.engine.update(never.f, accent, 0.2, null);
+  run(DT); // the show goes on from the first frame after the test, where it would have been without one
+  expect(at()).toEqual([...never.engine.frame.slice(PILOT_L + 4, PILOT_L + 6)]);
+  expect(engine.frame[PILOT_L + 1]).toBe(REST_BYTE);
+  expect(engine.frame[PAR_L]).toBe(REST_BYTE);
+  const before = at();
+  run(DT);
+  expect(Math.abs(at()[0]! - before[0]!)).toBeLessThanOrEqual(1); // and the slew limit is back
+});
+
+test('test mode: full motor speed without fine channels, only during the test', () => {
+  const { s, engine, f, run } = rig((s) => (s.fixtures[0]!.mode = '12ch'));
+  expect(s.fixtures[0]!.mode).toBe('12ch');
+  engine.update(f, [0, 0, 0, 0], 0, 'pilot-l', { pan: 128, tilt: 90 });
+  expect(engine.frame[PILOT_L + 11]).toBe(0);
+  expect(run(2 * DT)[PILOT_L + 11]).toBe(120);
+});
+
 test('calm and dark frames', () => {
   const { engine, run } = rig();
   run(8);
@@ -344,7 +487,7 @@ test('calm and dark frames', () => {
   const calm = engine.calmFrame();
   const dark = engine.darkFrame();
   expect([calm.length, dark.length]).toEqual([512, 512]);
-  expect([PILOT_L + 4, PILOT_L + 5, PILOT_L + 1, PAR_L, QUAD + 3, REVO].map((i) => calm[i])).toEqual([128, 128, 179, 179, 255, 50]);
+  expect([PILOT_L + 4, PILOT_L + 5, PILOT_L + 1, PAR_L, QUAD + 3, REVO].map((i) => calm[i])).toEqual([128, 128, REST_BYTE, REST_BYTE, 255, 50]);
   expect(dark.slice(PILOT_L + 4, PILOT_L + 6)).toEqual(position);
   expect([PILOT_L + 1, PAR_L, QUAD + 3, REVO].map((i) => dark[i])).toEqual([0, 0, 0, 0]);
 });
@@ -358,7 +501,7 @@ test('extreme input never breaks the state', () => {
   }
   const good = s.lights;
   for (const v of bad) {
-    s.lights = { ...good, brightness: v, strength: v, sensitivity: v, gap: v, color: 'junk' };
+    s.lights = { ...good, brightness: v, strength: v, sensitivity: v, gap: v, movement: v, pulse: v, color: 'junk' };
     for (const x of s.fixtures) x.params = { panCenter: v, panRange: v, wheel: v, rotation: v, pattern: v, focus: v };
     for (let i = 0; i < 20; i++) engine.update({ ...f, dt: DT }, [v, 1, 0, v], v, null);
   }
@@ -366,8 +509,8 @@ test('extreme input never breaks the state', () => {
   Object.assign(f, { dt: DT, progress: 0, inversion: 0 });
   accent.fill(0);
   const frame = run(200);
-  expect(frame[PILOT_L + 1]).toBe(179);
-  expect(Math.abs(frame[PILOT_L + 4]! - 128)).toBeLessThanOrEqual(12);
+  expect(frame[PILOT_L + 1]).toBe(REST_BYTE);
+  expect(Math.abs(frame[PILOT_L + 4]! - 128)).toBeLessThanOrEqual(s.fixtures[0]!.params.panRange!);
   accent[LEFT] = 0.5;
   expect(run(0.6)[PILOT_L + 1]).toBeLessThan(100);
 });

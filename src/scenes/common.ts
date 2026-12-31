@@ -127,7 +127,7 @@ export function shade<G extends THREE.BufferGeometry>(geo: G, f: (x: number, y: 
 // moon in sunlight. Tilt the instance to aim the light.
 export function shadedSphere(dark = 0.05) {
   const half = (start: number, level: number) =>
-    shade(new THREE.SphereGeometry(1, 32, 8, 0, Math.PI * 2, start, Math.PI / 2), () => level);
+    shade(new THREE.SphereGeometry(1, 40, 10, 0, Math.PI * 2, start, Math.PI / 2), () => level);
   return mergeGeometries([half(0, 1), half(Math.PI / 2, dark)])!;
 }
 
@@ -176,3 +176,6 @@ export function dim(r: Ref, level: number) {
 
 /** Positive modulo, for looping positions. */
 export const wrap = (v: number, span: number) => ((v % span) + span) % span;
+
+/** A smooth bump, 1 at every whole turn of `angle`. Higher `sharp` = shorter bump, longer rest. */
+export const pulse = (angle: number, sharp: number) => (0.5 + 0.5 * Math.cos(angle)) ** sharp;

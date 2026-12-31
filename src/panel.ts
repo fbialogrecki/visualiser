@@ -1,7 +1,7 @@
 // Settings panel: a gear button and a <dialog>. The only writer of `settings`, so nothing here has to listen for changes.
 // Static parts are built once. Each lamp owns one card that is added, removed or partly refilled, never re-rendered as a list.
 import { channelsOf, defaultParams, modelOf, models, type ModelId } from './lights/models';
-import { DMX_CHANNELS, type Lights, type Status } from './lights/types';
+import { DMX_CHANNELS, type Aim, type Lights, type Status } from './lights/types';
 import { changed, isLocalIPv4, newId, settings, ZONES, type Effect, type Fixture, type Zone } from './settings';
 
 const ZONE_NAMES: Record<Zone, string> = { left: 'Lewa', right: 'Prawa', topLeft: 'Góra lewa', topRight: 'Góra prawa' };
@@ -9,13 +9,18 @@ const EFFECT_NAMES: Record<Effect, string> = { dim: 'Przyciemnienie', flash: 'Ro
 const STATUS_TEXT: Record<Status, string> = {
   off: 'Sterowanie lampami jest wyłączone.',
   connecting: 'Brak połączenia z serwerem na tym komputerze. Próbuję połączyć…',
-  connected: 'Połączono z serwerem na tym komputerze. To nie potwierdza, że lampy odbierają sygnał.',
+  connected: 'Wysyłam sygnał do sieci lamp. To nie potwierdza, że same lampy go odbierają.',
+  offNetwork:
+    'Ten komputer nie jest w sieci lamp, więc nic do nich nie dociera. Połącz Wi-Fi z siecią freeDMX (np. lightcp).',
   replaced: 'Światłami steruje teraz inna karta. Odśwież tę stronę, żeby je przejąć.',
 };
 const MAX_FIXTURES = 64; // sanitize() in settings.ts drops everything above this on the next load
 const REFRESH_MS = 100;
 const CONFIRM_MS = 4000;
 const GEAR_FOCUS_MS = 5000;
+// Test positions of a moving head: enough to see which way it faces and which way it turns. They never touch the settings.
+const AIMS = { tilt: ['Pochylenie', [90, 128, 166]], pan: ['Obrót', [108, 128, 148]] } as const;
+const FIRST_AIM: Aim = { pan: 128, tilt: 90 }; // tilted, because a head pointing straight down hardly moves its spot by panning
 
 let uid = 0;
 
@@ -187,10 +192,12 @@ interface Card {
   root: HTMLElement;
   summary: HTMLElement;
   test: HTMLButtonElement;
+  aims: { axis: keyof Aim; value: number; button: HTMLButtonElement }[]; // empty for lamps that do not move
+  stop: HTMLButtonElement;
   update(): void;
 }
 
-export function createPanel({ lights, rebuild }: { lights: Lights; rebuild: () => void }) {
+export function createPanel({ lights, rebuild, resize }: { lights: Lights; rebuild: () => void; resize: () => void }) {
   const l = settings.lights;
 
   // holding an arrow key on the slider fires `change` on every repeat; one rebuild at the end is enough
@@ -232,6 +239,15 @@ export function createPanel({ lights, rebuild }: { lights: Lights; rebuild: () =
     el(
       'div',
       { className: 'group' },
+      field(
+        'Limit rozdzielczości',
+        select([['1080', 'Full HD'], ['1440', 'QHD (1440p)'], ['2160', '4K UHD']] as const, settings.resolution, (value) => {
+          settings.resolution = value;
+          resize();
+          changed();
+        }),
+        'Na dużym ekranie wybierz wyższy limit. Jeśli przejścia tracą płynność, wróć do Full HD.',
+      ),
       freq.root,
       toggle(
         'Białe tło',
@@ -290,7 +306,7 @@ export function createPanel({ lights, rebuild }: { lights: Lights; rebuild: () =
           l.effect = v;
           changed();
         }),
-        'Uruchamia się, gdy kolorowy kształt dojdzie do krawędzi obrazu.',
+          'Reakcja na kolor przy krawędzi. W scenach sterujących lampami wybierz „Brak”, żeby wyłączyć reakcję na ruch obrazu.',
       ),
       slider('Siła efektu', SHARE, l.strength, percent, (v) => (l.strength = v)).root,
       slider(
@@ -312,16 +328,18 @@ export function createPanel({ lights, rebuild }: { lights: Lights; rebuild: () =
     ),
     group(
       'Podgląd stref na żywo',
-      el('p', { className: 'hint' }, 'Pasek pokazuje, ile koloru jest teraz przy tej krawędzi obrazu.'),
+      el('p', { className: 'hint' }, 'Paski pokazują sygnał ze sceny lub ilość koloru przy krawędziach obrazu.'),
       ...meters.map((m) => m.root),
     ),
     group(
       'Zachowanie',
+      slider('Tempo głowic', SHARE, l.movement, percent, (v) => (l.movement = v), 'Jak daleko się wychylają, ustawisz niżej przy każdej lampie.').root,
+      slider('Pulsowanie LED parów', SHARE, l.pulse, percent, (v) => (l.pulse = v), 'Na zmianę lewy i prawy, a przy włączonej symetrii razem.').root,
       toggle('Symetria', 'Obie strony reagują razem, a głowy ruszają się lustrzanie.', l.symmetry, (v) => (l.symmetry = v)),
       toggle('Fala przez ramę', 'Efekt z boku trafia najpierw do głowy, chwilę później do TourLED.', l.wave, (v) => (l.wave = v)),
       toggle(
         'Układ na scenę',
-        'Wzór Revo, obrót Quad Phase i tempo głów zmieniają się razem z obrazem. Wyłącz, żeby ustawić wzór i obrót ręcznie przy lampach.',
+        'Obraz prowadzi figury głowic, obrót Quad Phase i wzory Revo. W sześciu nowych scenach LED-y czasem przechodzą w biel. Wyłącz, żeby ustawić wzór i obrót ręcznie.',
         l.perScene,
         (v) => {
           l.perScene = v;
@@ -350,6 +368,36 @@ export function createPanel({ lights, rebuild }: { lights: Lights; rebuild: () =
       refresh();
     });
 
+    const stop = el('button', { type: 'button' }, 'Zatrzymaj test');
+    stop.addEventListener('click', () => {
+      lights.test(null);
+      refresh();
+    });
+    const aims: Card['aims'] = [];
+    const positions = () => {
+      aims.length = 0;
+      if (!('panCenter' in f.params)) return [];
+      const rows = (['tilt', 'pan'] as const).map((axis) => {
+        const [name, values] = AIMS[axis];
+        const label = el('span', { id: `panel-${++uid}` }, name);
+        const buttons = values.map((value) => {
+          const button = el('button', { type: 'button', ariaLabel: `${name} ${value}` }, `${value}`);
+          button.addEventListener('click', () => {
+            const from = (lights.testing === f.id && lights.aim) || FIRST_AIM;
+            lights.test(f.id, { ...from, [axis]: value });
+            refresh();
+          });
+          aims.push({ axis, value, button });
+          return button;
+        });
+        const row = el('div', { className: 'aims', role: 'group' }, label, ...buttons);
+        row.setAttribute('aria-labelledby', label.id);
+        return row;
+      });
+      const hint = 'Głowica jedzie tam od razu po kliknięciu. Zapisane ustawienia się nie zmieniają.';
+      return [el('div', { className: 'field' }, el('h3', {}, 'Test pozycji'), el('p', { className: 'hint' }, hint), ...rows, stop)];
+    };
+
     // the parts that depend on the model; refilled only when the model changes
     const perModel = el('div', { className: 'group' });
     const fill = () => {
@@ -369,12 +417,18 @@ export function createPanel({ lights, rebuild }: { lights: Lights; rebuild: () =
             updateCards();
           }),
         ),
+        ...positions(),
         ...model.params.map((p) => {
           const hint =
             p.key === 'wheel'
               ? 'Instrukcja lampy nie podaje, gdzie jest czerwony. Przesuwaj, aż głowa zaświeci na czerwono.'
-              : undefined;
-          const { root } = slider(p.label, { ...p, step: 1 }, f.params[p.key] ?? p.def, String, (v) => (f.params[p.key] = v), hint);
+              : p.key === 'speed'
+                ? 'Najszybciej jest na jednym z końców, 0 albo 255. Klikaj pozycje testowe i zostaw ten szybszy.'
+                : undefined;
+          const { root } = slider(p.label, { ...p, step: 1 }, f.params[p.key] ?? p.def, String, (v) => {
+            f.params[p.key] = v;
+            if (p.key.endsWith('Center') && lights.testing === f.id) lights.test(f.id); // follow the slider, not the test position
+          }, hint);
           root.classList.toggle('manual', !!p.perScene);
           return root;
         }),
@@ -440,6 +494,8 @@ export function createPanel({ lights, rebuild }: { lights: Lights; rebuild: () =
       root,
       summary,
       test,
+      aims,
+      stop,
       update() {
         setText(title, modelOf(f.model).label);
         setText(info, `${ZONE_NAMES[f.zone]}, tryb ${f.mode}, ${span(f)}`);
@@ -531,14 +587,19 @@ export function createPanel({ lights, rebuild }: { lights: Lights; rebuild: () =
       !l.on
         ? 'Przycisk „Sprawdź” działa dopiero po włączeniu sterowania lampami w sekcji Światła.'
         : lights.status === 'connected'
-          ? '„Sprawdź” świeci tylko tą jedną lampą i samo kończy się po 30 sekundach.'
-          : 'Nie ma połączenia z serwerem, więc „Sprawdź” nie zaświeci teraz lampy.',
+          ? '„Sprawdź” świeci tylko tą jedną lampą i samo kończy się po 2 minutach. Potem lampy od razu wracają do pokazu.'
+          : 'Sygnał nie dochodzi teraz do lamp, więc „Sprawdź” żadnej nie zaświeci.',
     );
     for (const [id, card] of cards) {
       const testing = lights.testing === id;
       card.test.disabled = !l.on;
       card.test.classList.toggle('on', testing);
-      setText(card.test, testing ? 'Zakończ' : 'Sprawdź');
+      setText(card.test, testing ? 'Zatrzymaj' : 'Sprawdź');
+      card.stop.disabled = !testing;
+      for (const { axis, value, button } of card.aims) {
+        button.disabled = !l.on;
+        button.ariaPressed = `${testing && lights.aim?.[axis] === value}`;
+      }
     }
   }
 

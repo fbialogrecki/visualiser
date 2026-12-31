@@ -107,7 +107,8 @@ function resize() {
   const h = innerHeight;
   const dpr = devicePixelRatio;
   // cap the internal resolution; CSS upscales the canvas to the window
-  const ratio = dpr * Math.min(1, Math.sqrt(config.maxPixels / (w * h * dpr * dpr)));
+  const maxPixels = Number(settings.resolution) ** 2 * (16 / 9);
+  const ratio = Math.min(dpr, Math.sqrt(maxPixels / Math.max(1, w * h)));
   renderer.setPixelRatio(ratio);
   renderer.setSize(w, h);
   composer.setPixelRatio(ratio);
@@ -121,7 +122,7 @@ resize();
 const sched = new Scheduler(Object.keys(scenes), makeRng(seed), params.get('scene') ?? undefined);
 
 const lights = createLights(renderer);
-const panel = createPanel({ lights, rebuild: () => live.forEach((l) => swap(l, l.slot.name)) });
+const panel = createPanel({ lights, resize, rebuild: () => live.forEach((l) => swap(l, l.slot.name)) });
 
 window.addEventListener('keydown', (e) => {
   if (panel.open || e.ctrlKey || e.metaKey || e.altKey) return;

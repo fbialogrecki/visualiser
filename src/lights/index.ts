@@ -3,10 +3,10 @@ import { revision, settings, ZONES } from '../settings';
 import { EdgeSampler } from './edges';
 import { Engine } from './engine';
 import { Link } from './link';
-import type { Config, FrameInfo, Lights } from './types';
+import type { Aim, Config, FrameInfo, Lights } from './types';
 
 const PERIOD = 1 / 25;
-const TEST_MS = 30_000;
+const TEST_MS = 120_000; // long enough to walk over to the lamp and look
 
 export function createLights(renderer: THREE.WebGLRenderer): Lights {
   const edges = new EdgeSampler(renderer);
@@ -16,6 +16,7 @@ export function createLights(renderer: THREE.WebGLRenderer): Lights {
   let budget = 0; // keeps 25/s on average when the frame rate is not a multiple of it
   let seen = -1;
   let tested: string | null = null;
+  let aim: Aim | null = null;
   let testEnd = 0;
 
   const testing = () => (tested !== null && performance.now() < testEnd ? tested : null);
@@ -38,22 +39,27 @@ export function createLights(renderer: THREE.WebGLRenderer): Lights {
 
     if (seen !== revision.n) {
       seen = revision.n;
+      if (testing() !== null) testEnd = performance.now() + TEST_MS; // still being set up
       const { host, net, subnet, universe } = l;
       link.configure(JSON.stringify({ type: 'config', host, net, subnet, universe, calm: engine.calmFrame() } satisfies Config));
     }
     link.start();
-    link.frame(engine.update({ ...f, dt }, edges.accent, edges.light, testing()));
+    link.frame(engine.update({ ...f, dt }, edges.accent, edges.light, testing(), aim));
     edges.sample(f); // last: whatever goes wrong on the GPU, the lamps already have their frame
   }
 
   return {
     update,
-    test(id) {
+    test(id, at) {
       tested = settings.lights.on ? id : null;
+      aim = at ?? null;
       testEnd = performance.now() + TEST_MS;
     },
     get testing() {
       return testing();
+    },
+    get aim() {
+      return testing() === null ? null : aim;
     },
     get status() {
       return link.status;

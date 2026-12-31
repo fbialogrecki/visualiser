@@ -17,6 +17,7 @@ export interface Fixture {
 }
 
 export interface Settings {
+  resolution: '1080' | '1440' | '2160';
   colors: { default: string; second: string; third: string }; // #rrggbb
   secondOn: boolean;
   thirdOn: boolean;
@@ -39,6 +40,8 @@ export interface Settings {
     perScene: boolean;
     counter: boolean; // lamps dim while the background is white
     breathing: boolean;
+    movement: number; // 0..1, how fast the heads move
+    pulse: number; // 0..1, how deep the pars pulse
   };
   fixtures: Fixture[];
 }
@@ -52,37 +55,45 @@ const fixture = (id: string, model: ModelId, mode: string, address: number, zone
   params: defaultParams(model),
 });
 
+// The same show preset for fresh and existing profiles, independent of the Art-Net patch.
+const SHOW_LIGHTS = {
+  on: true,
+  color: '#ff0000',
+  brightness: 0.75,
+  effect: 'dim',
+  strength: 0.9,
+  sensitivity: 0.7,
+  gap: 3,
+  symmetry: false,
+  wave: true,
+  perScene: true,
+  counter: true,
+  breathing: true,
+  movement: 0.8,
+  pulse: 0.75,
+} as const;
+
 export const defaults = (): Settings => ({
+  resolution: '1080',
   colors: { default: '#e8eef0', second: '#ff1a0a', third: '#1a4dff' },
   secondOn: true,
   thirdOn: true,
   accentFreq: 0.5,
   whiteBackground: true,
   lights: {
-    on: false,
+    ...SHOW_LIGHTS,
     host: '192.168.4.1',
     net: 0,
     subnet: 0,
     universe: 0,
-    color: '#ff0000',
-    brightness: 0.7,
-    effect: 'dim',
-    strength: 0.8,
-    sensitivity: 0.7,
-    gap: 3,
-    symmetry: false,
-    wave: true,
-    perScene: true,
-    counter: true,
-    breathing: true,
   },
   fixtures: [
     fixture('pilot-l', 'pilot250', '15ch', 1, 'left'),
-    fixture('pilot-r', 'pilot250', '15ch', 16, 'right'),
-    fixture('par-l', 'tourled50', 'ARC.2', 31, 'left'),
-    fixture('par-r', 'tourled50', 'ARC.2', 35, 'right'),
-    fixture('quad', 'quadPhaseHp', '4', 39, 'topLeft'),
-    fixture('revo', 'revo4', '4', 43, 'topRight'),
+    fixture('par-l', 'tourled50', 'ARC.2', 16, 'left'),
+    fixture('quad', 'quadPhaseHp', '4', 20, 'topLeft'),
+    fixture('revo', 'revo4', '4', 24, 'topRight'),
+    fixture('par-r', 'tourled50', 'ARC.2', 28, 'right'),
+    fixture('pilot-r', 'pilot250', '15ch', 32, 'right'),
   ],
 });
 
@@ -133,6 +144,7 @@ export function sanitize(input: unknown): Settings {
       })
     : d.fixtures;
   return {
+    resolution: oneOf(s.resolution, ['1080', '1440', '2160'] as const, d.resolution),
     colors: {
       default: hex(c.default, d.colors.default),
       second: hex(c.second, d.colors.second),
@@ -159,16 +171,55 @@ export function sanitize(input: unknown): Settings {
       perScene: bool(l.perScene, d.lights.perScene),
       counter: bool(l.counter, d.lights.counter),
       breathing: bool(l.breathing, d.lights.breathing),
+      movement: num(l.movement, 0, 1, d.lights.movement),
+      pulse: num(l.pulse, 0, 1, d.lights.pulse),
     },
     fixtures,
   };
 }
 
+/** Moves a saved lamp list to the addresses of `defaults`, but only if it still has a whole set used before them. */
+export function readdress(s: Settings): boolean {
+  const now = defaults().fixtures;
+  const before: Record<string, number>[] = [
+    { 'pilot-l': 1, 'pilot-r': 16, 'par-l': 31, 'par-r': 35, quad: 39, revo: 43 }, // the first defaults
+    { 'pilot-l': 1, 'par-l': 2, quad: 3, revo: 4, 'par-r': 5, 'pilot-r': 6 }, // numbered in a row, so they overlapped
+  ];
+  const same = (set: Record<string, number>) => s.fixtures.every((f) => set[f.id] === f.address);
+  if (s.fixtures.length !== now.length || !before.some(same)) return false;
+  for (const f of s.fixtures) f.address = now.find((d) => d.id === f.id)!.address;
+  s.fixtures.sort((a, b) => a.address - b.address);
+  return true;
+}
+
+/** Gives saved heads the wider default range, but only those that still have the narrow one used before. */
+export function widen(s: Settings): boolean {
+  const old = s.fixtures.filter((f) => f.model === 'pilot250' && f.params.panRange === 12 && f.params.tiltRange === 10);
+  const { panRange, tiltRange } = defaultParams('pilot250');
+  for (const f of old) Object.assign(f.params, { panRange, tiltRange });
+  return old.length > 0;
+}
+
 const KEY = 'visualiser.settings';
+// each done once, so anything typed in later stays
+const UPGRADES = [
+  ['visualiser.readdressed', readdress],
+  ['visualiser.widened', widen],
+  ['visualiser.showLightsV1', (s: Settings) => {
+    Object.assign(s.lights, SHOW_LIGHTS);
+    return true;
+  }],
+] as const;
 
 function load(): Settings {
   try {
-    return sanitize(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
+    const s = sanitize(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
+    for (const [done, upgrade] of UPGRADES) {
+      if (localStorage.getItem(done)) continue;
+      if (upgrade(s)) localStorage.setItem(KEY, JSON.stringify(s));
+      localStorage.setItem(done, '1');
+    }
+    return s;
   } catch {
     return defaults(); // no storage (tests, private mode) or broken JSON
   }

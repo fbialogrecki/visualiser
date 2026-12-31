@@ -351,6 +351,7 @@
   background: var(--success);
 }
 .panel .status[data-status='connecting']::before,
+.panel .status[data-status='offNetwork']::before,
 .panel .status[data-status='replaced']::before {
   background: var(--danger);
 }
@@ -417,13 +418,20 @@
   margin: 16px;
   padding-inline: 0;
 }
-.panel button.test.on {
+.panel button.test.on,
+.panel .aims > [aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
 }
 .panel li > details {
   grid-row: 1;
+}
+.panel .aims {
+  display: grid;
+  grid-template-columns: 88px repeat(3, minmax(0, 1fr)); /* the label column of the meters */
+  gap: 8px;
+  align-items: center;
 }
 .panel summary {
   display: grid;

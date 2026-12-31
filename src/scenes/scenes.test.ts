@@ -40,13 +40,15 @@ for (const [name, make] of Object.entries(scenes)) {
       draws = Math.max(draws, s.scene.children.length);
 
       let freed = 0;
-      for (const m of list) {
+      const all = s.scene.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh);
+      for (const m of all) {
         m.geometry.addEventListener('dispose', () => freed++);
         (m.material as THREE.Material).addEventListener('dispose', () => freed++);
-        m.addEventListener('dispose', () => freed++);
+        if (m instanceof THREE.InstancedMesh) m.addEventListener('dispose', () => freed++);
       }
       s.dispose();
-      expect(freed).toBeGreaterThanOrEqual(list.length * 2 + 1);
+      expect(all.length).toBeGreaterThan(0);
+      expect(freed).toBeGreaterThanOrEqual(all.length * 2 + list.length);
     }
     console.log(`${name}: up to ${most} instances, ${draws} draw calls`);
     expect(most).toBeLessThanOrEqual(MAX_INSTANCES);
@@ -91,6 +93,7 @@ function arrivals(make: () => Scene, seed: number, minutes: number) {
 }
 
 for (const [name, make] of Object.entries(scenes)) {
+  if (make().light) continue; // direct light is checked below
   test(`${name}: accent arrivals at the frame edges`, () => {
     settings.accentFreq = 0.5;
     const rates: number[] = [];
@@ -104,7 +107,6 @@ for (const [name, make] of Object.entries(scenes)) {
     rates.sort((a, b) => a - b);
     const mean = rates.reduce((a, b) => a + b) / rates.length;
     console.log(`${name}: ${mean.toFixed(1)} arrivals/min (${rates[0]!.toFixed(1)} to ${rates.at(-1)!.toFixed(1)})`);
-    if (make().light) return; // this one moves the lamps itself, see the next tests
     // often enough for the stage lamps to live, rarely enough for single effects to read
     expect(mean).toBeGreaterThan(4);
     expect(mean).toBeLessThan(20);
@@ -175,7 +177,8 @@ for (const [name, make] of Object.entries(scenes)) {
           const v = s.light!(l.x, l.y);
           if (!(v >= 0 && v <= 1)) throw new Error(`light ${v}, seed ${seed}, t ${t}`);
           if (v > 0.8 && !l.on && t > 0) l.hits.push(t);
-          l.on = v > 0.5;
+          // A gradual rise must reach 0.8 before it counts, then fall below 0.5 to rearm.
+          l.on = v > (l.on ? 0.5 : 0.8);
         }
       }
       s.dispose();
@@ -184,5 +187,5 @@ for (const [name, make] of Object.entries(scenes)) {
         for (let i = 1; i < l.hits.length; i++) expect(l.hits[i]! - l.hits[i - 1]!).toBeGreaterThan(3);
       }
     }
-  });
+  }, 30_000);
 }

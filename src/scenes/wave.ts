@@ -48,7 +48,7 @@ export class Wave extends BaseScene {
         if (Math.hypot(x, y) < reach) pos.push([x, y]);
       }
     const share = accentShare(0.05);
-    pair(this.scene, new THREE.CircleGeometry(1, 24), this.look, pos.map(() => rng() < share)).forEach((ref, i) => {
+    pair(this.scene, new THREE.CircleGeometry(1, 48), this.look, pos.map(() => rng() < share)).forEach((ref, i) => {
       dim(ref, ref.accent ? 1 : rng.range(0.65, 1));
       this.dots.push({ ref, x: pos[i]![0]!, y: pos[i]![1]! });
     });

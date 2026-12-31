@@ -5,7 +5,7 @@ import { REPLACED } from './types';
 test('link: config first, reconnects after a drop, gives up when replaced, stops cleanly', async () => {
   const got: string[] = [];
   let opened = 0;
-  let socket: { close(code?: number): void } | undefined;
+  let socket: { close(code?: number): void; send(text: string): unknown } | undefined;
   const server = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
@@ -30,6 +30,10 @@ test('link: config first, reconnects after a drop, gives up when replaced, stops
     link.start();
     link.frame(new Uint8Array(512)); // not open yet: dropped
     await until(() => link.status === 'connected');
+    for (const [ok, status] of [[false, 'offNetwork'], [true, 'connected']] as const) {
+      socket!.send(JSON.stringify({ type: 'network', ok }));
+      await until(() => link.status === status);
+    }
     link.start();
     link.frame(new Uint8Array(512));
     link.configure('one'); // unchanged: not sent again

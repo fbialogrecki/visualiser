@@ -3,7 +3,12 @@ import { Arcs } from './arcs';
 import { Bars } from './bars';
 import { Columns } from './columns';
 import type { Scene } from './common';
+import { Drift } from './drift';
+import { Fabric } from './fabric';
+import { InfinityLoop } from './infinity';
 import { Lattice } from './lattice';
+import { Modular } from './modular';
+import { Puzzle } from './puzzle';
 import { Radar } from './radar';
 import { Shockwave } from './shockwave';
 import { Spheres } from './spheres';
@@ -26,4 +31,10 @@ export const scenes: Record<string, () => Scene> = {
   weave: () => new Weave(),
   radar: () => new Radar(),
   shockwave: () => new Shockwave(),
+  modular: () => new Modular(),
+  silk: () => new Fabric('silk'),
+  drift: () => new Drift(),
+  puzzle: () => new Puzzle(),
+  velvet: () => new Fabric('velvet'),
+  infinity: () => new InfinityLoop(),
 };

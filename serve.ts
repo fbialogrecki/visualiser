@@ -1,8 +1,9 @@
 // Serves the page and forwards its DMX frames (WebSocket /dmx) to the Art-Net node.
 // `bun run start` serves dist/, `--dev` serves the sources with hot reload.
 // Env: PORT (default 4600), ARTNET_PORT (default 6454, changed only by the test).
-import { createForwarder, parseMessage } from './src/artnet';
-import { DMX_CHANNELS, REPLACED } from './src/lights/types';
+import { networkInterfaces } from 'node:os';
+import { createForwarder, inNetwork, parseMessage } from './src/artnet';
+import { DMX_CHANNELS, REPLACED, type Network } from './src/lights/types';
 
 const dev = process.argv.includes('--dev');
 const dist = import.meta.dir + '/dist/';
@@ -43,6 +44,17 @@ function send(packet: Uint8Array, host: string) {
 const forwarder = createForwarder(send, () => performance.now());
 let client: Bun.ServerWebSocket<undefined> | undefined;
 
+let node = ''; // address of the Art-Net node
+let told: boolean | undefined; // what the page knows about the network
+/** Tells the page when this computer enters or leaves the network of the node. */
+function checkNetwork() {
+  if (!client || !node) return;
+  const ok = inNetwork(node, networkInterfaces());
+  if (ok === told) return;
+  told = ok;
+  client.send(JSON.stringify({ type: 'network', ok } satisfies Network));
+}
+
 const server = Bun.serve({
   port: Number(process.env.PORT || 4600),
   hostname: '127.0.0.1',
@@ -70,8 +82,13 @@ const server = Bun.serve({
       if (ws !== client) return; // late messages of a replaced page
       if (typeof data === 'string') {
         const m = parseMessage(data);
-        if (m) forwarder.message(m);
-        else report('Ignored an invalid /dmx message:', data.slice(0, 120));
+        if (m) {
+          forwarder.message(m);
+          if (m.type !== 'config') return;
+          node = m.host;
+          told = undefined;
+          checkNetwork();
+        } else report('Ignored an invalid /dmx message:', data.slice(0, 120));
       } else if (data.length === DMX_CHANNELS) forwarder.frame(data);
     },
     close(ws) {
@@ -88,4 +105,5 @@ process.on('unhandledRejection', (e) => report('Unhandled rejection:', e));
 
 await openUdp();
 setInterval(forwarder.tick, 20);
+setInterval(checkNetwork, 2000);
 console.log(`Serving ${dev ? 'sources' : 'dist/'} at ${server.url}`);

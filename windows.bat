@@ -17,6 +17,8 @@ start "Visualiser - serwer" /min cmd /c ""%~f0" server"
 timeout /t 3 /nobreak >nul
 
 set "FLAGS=--user-data-dir="%LOCALAPPDATA%\visualiser-browser" --no-first-run --hide-crash-restore-bubble --disable-domain-blocking-for-3d-apis --disable-gpu-process-crash-limit"
+rem a window covered by another one would stop drawing, and the lamps would freeze with it
+set "FLAGS=%FLAGS% --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion"
 set "CHROME="
 for %%P in ("%ProgramFiles%" "%ProgramFiles(x86)%" "%LOCALAPPDATA%") do if exist "%%~P\Google\Chrome\Application\chrome.exe" set "CHROME=%%~P\Google\Chrome\Application\chrome.exe"
 if not defined CHROME set "CHROME=msedge"

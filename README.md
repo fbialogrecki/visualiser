@@ -99,7 +99,7 @@ bun run build       # static build to dist/
 
 - `?speed=20` multiplies the clock
 - `?scene=stripes` starts with that scene (`spheres`, `columns`, `bars`, `stripes`, `lattice`, `wave`, `tunnel`, `arcs`,
-  `tiles`, `weave`, `radar`, `shockwave`)
+  `tiles`, `weave`, `radar`, `shockwave`, `modular`, `silk`, `drift`, `puzzle`, `velvet`, `infinity`)
 - `?seed=42` fixes the random seed
 
 `window.__viz` in the console exposes `renderer`, `sched` and the live scenes (e.g. `__viz.renderer.info.memory`).
@@ -113,7 +113,7 @@ bun run build       # static build to dist/
   channels, `link.ts` sends them to the server; `looks.ts` holds the lamp look per scene, `layout.ts` where the lamps hang, `types.ts` the protocol
 - `serve.ts`, `src/artnet.ts` web server and Art-Net output
 - `src/scheduler.ts` scene order, durations, crossfades, inversion (no Three.js)
-- `src/scenes/` one file per scene; `common.ts` holds the shared interface and helpers
+- `src/scenes/` scene implementations. Silk and Velvet share `fabric.ts`. `common.ts` holds the shared interface and helpers
 - `src/main.ts` renderer, crossfade pipeline, keys, wake lock, fallbacks for faults
 
 ### Adding a scene
